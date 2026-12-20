@@ -528,7 +528,7 @@ impl Overlay {
 /// overridden.
 fn make_transparent(window: &gtk::Window) {
     let provider = gtk::CssProvider::new();
-    provider.load_from_string(
+    provider.load_from_data(
         "window.htlx-transparent,\n\
          window.htlx-transparent > box,\n\
          window.htlx-transparent > overlay {\n\
@@ -561,7 +561,7 @@ pub fn message_window(title: &str, body: &str) -> Result<()> {
     label.set_wrap(true);
     label.set_selectable(true);
     label.set_margin_top(24);
-    label.set_bottom_margin(24);
+    label.set_margin_bottom(24);
     label.set_margin_start(24);
     label.set_margin_end(24);
     window.set_child(Some(&label));
