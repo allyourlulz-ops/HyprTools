@@ -103,7 +103,7 @@ impl Ctx {
 /// A one-line, actionable message for the common "the daemon is not running"
 /// case, so a keybinding failure is not silent.
 pub fn daemon_hint() -> String {
-    "htlxd is not running: start it with `systemctl --user start htlxd` \
-     or `htlx daemon start`"
+    "htlxd is not running: start it with `htlx daemon start` \
+     (or `htlx daemon enable` to start it with every login)"
         .to_string()
 }

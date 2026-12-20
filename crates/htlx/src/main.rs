@@ -193,7 +193,7 @@ fn status(args: &Args) -> Result<()> {
         }
         DaemonReply::Unreachable(err) => println!("  daemon:        unreachable ({err})"),
         DaemonReply::NotRunning => {
-            println!("  daemon:        not running (`systemctl --user start htlxd`)")
+            println!("  daemon:        not running (`htlx daemon start`)")
         }
     }
 
@@ -396,32 +396,81 @@ fn daemon_command(args: &Args) -> Result<()> {
                 println!("htlxd is already running.");
                 return Ok(());
             }
-            // Prefer systemd, which restarts it after a crash and logs properly.
-            if util::which("systemctl") {
-                let status = std::process::Command::new("systemctl")
+            // Prefer systemd when a unit is installed: it restarts the daemon after
+            // a crash and logs properly. Without one, say nothing about systemd:
+            // its "Unit htlxd.service not found" read like a failure.
+            if util::which("systemctl") && user_unit_installed() {
+                let started = std::process::Command::new("systemctl")
                     .args(["--user", "start", "htlxd"])
-                    .status();
-                if let Ok(status) = status {
-                    if status.success() && ipc::is_running() {
-                        println!("htlxd started.");
-                        return Ok(());
-                    }
-                }
-            }
-            let binary = std::env::current_exe()
-                .ok()
-                .map(|path| path.with_file_name("htlxd"))
-                .filter(|path| path.exists())
-                .unwrap_or_else(|| PathBuf::from("htlxd"));
-            util::spawn(&binary.to_string_lossy(), &[])?;
-            for _ in 0..40 {
-                if ipc::is_running() {
-                    println!("htlxd started.");
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .status()
+                    .map(|status| status.success())
+                    .unwrap_or(false);
+                if started && wait_for_daemon() {
+                    println!("htlxd started (systemd).");
                     return Ok(());
                 }
-                std::thread::sleep(std::time::Duration::from_millis(100));
             }
-            bail!("htlxd did not come up; run `htlxd run` in a terminal to see why")
+            let (program, program_args) = daemon_exec();
+            spawn_detached(&program, &program_args)?;
+            if wait_for_daemon() {
+                println!("htlxd started.");
+                if !user_unit_installed() {
+                    println!("Run `{} daemon enable` to start it with every login.", binds::bin_command());
+                }
+                return Ok(());
+            }
+            bail!("htlxd did not come up; run `{} run` in a terminal to see why", program_args_display(&program, &program_args))
+        }
+        Some("enable") => {
+            util::require_tool("systemctl", "systemd")?;
+            let unit = paths::config_home_dir().join("systemd/user/htlxd.service");
+            let (program, program_args) = daemon_exec();
+            let exec = std::iter::once(program.clone())
+                .chain(program_args.iter().cloned())
+                .map(|part| systemd_quote(&part))
+                .collect::<Vec<_>>()
+                .join(" ");
+            if let Some(parent) = unit.parent() {
+                std::fs::create_dir_all(parent)
+                    .with_context(|| format!("creating {}", parent.display()))?;
+            }
+            std::fs::write(&unit, user_unit(&exec))
+                .with_context(|| format!("writing {}", unit.display()))?;
+            if ipc::is_running() {
+                // A daemon started by hand would hold the socket; let systemd own it.
+                if let Ok(mut client) = ipc::Client::connect() {
+                    let _ = client.call("shutdown", serde_json::Value::Null);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(400));
+            }
+            for step in [vec!["--user", "daemon-reload"], vec!["--user", "enable", "--now", "htlxd"]] {
+                let status = std::process::Command::new("systemctl")
+                    .args(&step)
+                    .status()
+                    .context("running systemctl")?;
+                if !status.success() {
+                    bail!("`systemctl {}` failed", step.join(" "));
+                }
+            }
+            println!("Installed {} and started htlxd; it now starts with your session.", unit.display());
+            Ok(())
+        }
+        Some("disable") => {
+            util::require_tool("systemctl", "systemd")?;
+            let _ = std::process::Command::new("systemctl")
+                .args(["--user", "disable", "--now", "htlxd"])
+                .status();
+            let unit = paths::config_home_dir().join("systemd/user/htlxd.service");
+            if unit.exists() {
+                std::fs::remove_file(&unit).with_context(|| format!("removing {}", unit.display()))?;
+                let _ = std::process::Command::new("systemctl")
+                    .args(["--user", "daemon-reload"])
+                    .status();
+            }
+            println!("htlxd no longer starts with your session.");
+            Ok(())
         }
         Some("stop") => {
             if !ipc::is_running() {
@@ -441,8 +490,99 @@ fn daemon_command(args: &Args) -> Result<()> {
             println!("{}", serde_json::to_string_pretty(&status)?);
             Ok(())
         }
-        Some(other) => bail!("unknown daemon action `{other}`: use start, stop or status"),
+        Some(other) => bail!("unknown daemon action `{other}`: use start, stop, status, enable or disable"),
     }
+}
+
+/// How to run the daemon. Inside the AppImage the binaries live on a FUSE mount
+/// that disappears when the launching command exits, which took a daemon
+/// spawned from it down too; running the AppImage again gives the daemon a
+/// mount of its own for as long as it runs.
+fn daemon_exec() -> (String, Vec<String>) {
+    if let Some(appimage) = std::env::var_os("APPIMAGE").filter(|path| !path.is_empty()) {
+        return (
+            appimage.to_string_lossy().into_owned(),
+            vec!["htlxd".into(), "run".into()],
+        );
+    }
+    let binary = std::env::current_exe()
+        .ok()
+        .map(|path| path.with_file_name("htlxd"))
+        .filter(|path| path.exists())
+        .unwrap_or_else(|| PathBuf::from("htlxd"));
+    (binary.to_string_lossy().into_owned(), vec!["run".into()])
+}
+
+fn program_args_display(program: &str, args: &[String]) -> String {
+    let mut parts = vec![program.to_string()];
+    parts.extend(args.iter().filter(|arg| arg.as_str() != "run").cloned());
+    parts.join(" ")
+}
+
+/// Start the daemon in its own session, so closing the terminal (or the
+/// launching process exiting) does not take it down.
+fn spawn_detached(program: &str, args: &[String]) -> Result<()> {
+    use std::os::unix::process::CommandExt;
+    std::process::Command::new(program)
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .process_group(0)
+        .spawn()
+        .with_context(|| format!("starting `{program}`"))?;
+    Ok(())
+}
+
+fn wait_for_daemon() -> bool {
+    for _ in 0..40 {
+        if ipc::is_running() {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    false
+}
+
+/// Is an htlxd user unit installed anywhere systemd looks?
+fn user_unit_installed() -> bool {
+    let mut places = vec![paths::config_home_dir().join("systemd/user/htlxd.service")];
+    places.extend(
+        ["/usr/lib/systemd/user", "/etc/systemd/user", "/usr/local/lib/systemd/user"]
+            .iter()
+            .map(|dir| PathBuf::from(dir).join("htlxd.service")),
+    );
+    places.iter().any(|path| path.exists())
+}
+
+/// Quote one ExecStart word for systemd.
+fn systemd_quote(word: &str) -> String {
+    if word.chars().any(|c| c.is_whitespace() || c == '"' || c == '\\' || c == '\'') {
+        format!("\"{}\"", word.replace('\\', "\\\\").replace('"', "\\\""))
+    } else {
+        word.to_string()
+    }
+}
+
+/// The user unit `htlx daemon enable` installs. Deliberately without the
+/// packaged unit's sandboxing: NoNewPrivileges stops an AppImage from mounting
+/// itself, and a user manager cannot set SupplementaryGroups.
+fn user_unit(exec: &str) -> String {
+    format!(
+        "[Unit]\n\
+         Description=HTLX daemon — pins, inhibitors and watchers for HyprToys for Linux\n\
+         PartOf=graphical-session.target\n\
+         After=graphical-session.target\n\
+         \n\
+         [Service]\n\
+         Type=simple\n\
+         ExecStart={exec}\n\
+         Restart=on-failure\n\
+         RestartSec=3\n\
+         \n\
+         [Install]\n\
+         WantedBy=graphical-session.target\n"
+    )
 }
 
 fn settings(args: &Args) -> Result<()> {
@@ -947,7 +1087,7 @@ fn print_usage() {
     println!("  htlx doctor [--json]          check the setup, with the fix for anything missing");
     println!("  htlx binds install            write the Hyprland keybind fragment");
     println!("  htlx binds check              validate shortcuts and find collisions");
-    println!("  htlx daemon start|stop|status background service");
+    println!("  htlx daemon start|stop|status|enable|disable  background service");
     println!();
     println!("UTILITIES");
     for entry in module::MODULES {
@@ -984,4 +1124,24 @@ fn print_utility_help(id: &str) {
     }
     println!();
     println!("Run `htlx {id}` to use it. Options are listed in docs/MODULES.md.");
+}
+
+#[cfg(test)]
+mod daemon_unit_tests {
+    use super::*;
+
+    #[test]
+    fn exec_words_with_spaces_are_quoted_for_systemd() {
+        assert_eq!(systemd_quote("/opt/htlx.AppImage"), "/opt/htlx.AppImage");
+        assert_eq!(systemd_quote("/home/me/My Apps/htlx.AppImage"), "\"/home/me/My Apps/htlx.AppImage\"");
+    }
+
+    #[test]
+    fn the_user_unit_runs_the_given_command_without_sandboxing() {
+        let unit = user_unit("/opt/htlx.AppImage htlxd run");
+        assert!(unit.contains("\nExecStart=/opt/htlx.AppImage htlxd run\n"), "{unit}");
+        assert!(unit.contains("WantedBy=graphical-session.target"));
+        assert!(!unit.contains("NoNewPrivileges"));
+        assert!(!unit.contains("SupplementaryGroups"));
+    }
 }

@@ -30,7 +30,7 @@ impl Client {
         let path = paths::socket_path();
         let stream = UnixStream::connect(&path).with_context(|| {
             format!(
-                "no daemon at {} — start it with `systemctl --user start htlxd` or `htlx daemon start`",
+                "no daemon at {} — start it with `htlx daemon start` (or `htlx daemon enable` to start it with every login)",
                 path.display()
             )
         })?;
@@ -91,6 +91,6 @@ mod tests {
         std::env::set_var("HTLX_RUNTIME_DIR", std::env::temp_dir().join("htlx-ipc-test"));
         assert!(!is_running());
         let err = Client::connect().unwrap_err().to_string();
-        assert!(err.contains("systemctl --user start htlxd"), "{err}");
+        assert!(err.contains("htlx daemon start"), "{err}");
     }
 }

@@ -15,6 +15,14 @@ elif [ -z "${HTLX_BIN:-}" ]; then
     export HTLX_BIN="$HERE/usr/bin/htlx"
 fi
 
+# `htlx-x86_64.AppImage htlxd run` runs the daemon from this mount; `htlx daemon
+# start` and `htlx daemon enable` use it so the daemon outlives the command
+# that started it.
+if [ "${1:-}" = "htlxd" ]; then
+    shift
+    exec "$HERE/usr/bin/htlxd" "$@"
+fi
+
 if [ "$#" -gt 0 ]; then
     exec "$HERE/usr/bin/htlx" "$@"
 fi

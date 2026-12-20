@@ -437,10 +437,12 @@ fn check_row(check: &Check) -> gtk::ListBoxRow {
 
             let copy = gtk::Button::with_label("Copy");
             copy.set_valign(gtk::Align::Center);
-            let fix = fix.clone();
+            // Copy the command the hint names, not the whole sentence.
+            let command = first_command(fix).unwrap_or_else(|| fix.clone());
+            copy.set_tooltip_text(Some(&command));
             copy.connect_clicked(move |_| {
                 if let Some(display) = gtk::gdk::Display::default() {
-                    display.clipboard().set_text(&fix);
+                    display.clipboard().set_text(&command);
                 }
             });
             content.append(&copy);
@@ -1117,6 +1119,13 @@ fn utility_binary() -> std::path::PathBuf {
         .unwrap_or_else(|| std::path::PathBuf::from("htlx"))
 }
 
+/// The first `backticked` command in a hint.
+fn first_command(text: &str) -> Option<String> {
+    let start = text.find('`')? + 1;
+    let end = text[start..].find('`')? + start;
+    Some(text[start..end].to_string()).filter(|command| !command.is_empty())
+}
+
 /// Human-readable configuration location, for the header tooltip.
 pub fn config_location() -> String {
     paths::config_file().display().to_string()
@@ -1129,6 +1138,15 @@ fn toast(overlay: &adw::ToastOverlay, message: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn copy_takes_the_first_command_in_a_hint() {
+        assert_eq!(
+            first_command("not running — start it with `htlx daemon start` (or `x`)").as_deref(),
+            Some("htlx daemon start")
+        );
+        assert_eq!(first_command("no command here"), None);
+    }
 
     #[test]
     fn summaries_mention_shortcut_and_maturity() {

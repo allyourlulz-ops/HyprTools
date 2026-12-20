@@ -153,7 +153,7 @@ fn toggle_highlighter(ctx: &Ctx) -> Result<()> {
     let Some(mut client) = ctx.daemon() else {
         anyhow::bail!(
             "the click highlighter is drawn by the daemon; start it with \
-             `systemctl --user start htlxd` or `htlx daemon start`"
+             `htlx daemon start`"
         );
     };
     let data = client.call("mouse.highlighter", serde_json::Value::Null)?;

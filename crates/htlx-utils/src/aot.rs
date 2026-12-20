@@ -40,7 +40,7 @@ pub fn run(ctx: &Ctx, action: Action) -> Result<()> {
     match action {
         Action::List => {
             println!("No window is pinned. Start htlxd to keep windows above others:");
-            println!("  systemctl --user start htlxd");
+            println!("  htlx daemon start");
             Ok(())
         }
         Action::Toggle | Action::On | Action::Off => {

@@ -106,7 +106,7 @@ fn daemon_check(running: bool) -> Check {
     } else {
         Check::failed(
             "daemon",
-            "not running — start it with `systemctl --user start htlxd` or `htlx daemon start`",
+            "not running — start it with `htlx daemon start` (or `htlx daemon enable` to start it with every login)",
         )
     }
 }
@@ -240,7 +240,7 @@ mod tests {
     #[test]
     fn setup_checks_name_the_fix() {
         let daemon = daemon_check(false);
-        assert!(daemon.line().contains("systemctl --user start htlxd"), "{daemon:?}");
+        assert!(daemon.line().contains("htlx daemon start"), "{daemon:?}");
         assert!(daemon_check(true).passed());
 
         let group = input_group_check(false);

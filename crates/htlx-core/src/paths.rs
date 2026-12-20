@@ -19,6 +19,11 @@ fn config_home() -> PathBuf {
     dirs::config_dir().unwrap_or_else(|| PathBuf::from("/tmp"))
 }
 
+/// `$XDG_CONFIG_HOME`, for files that belong to other programs (systemd units).
+pub fn config_home_dir() -> PathBuf {
+    config_home()
+}
+
 /// `$XDG_CONFIG_HOME/htlx`
 pub fn config_dir() -> PathBuf {
     env_path("HTLX_CONFIG_DIR").unwrap_or_else(|| config_home().join("htlx"))
