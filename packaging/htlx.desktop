@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=HTLX
+GenericName=HyprToys for Linux
+Comment=Settings dashboard for HTLX utilities
+Exec=htlx-settings
+Icon=htlx
+Terminal=false
+Categories=Settings;Utility;
+Keywords=hyprtoys;settings;shortcuts;productivity;
+StartupNotify=true

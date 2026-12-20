@@ -1,0 +1,30 @@
+// Waybar status module for HTLX.
+//
+// In ~/.config/waybar/config.jsonc:
+//
+//   1. Add "custom/htlx" to one of the module lists:
+//
+//          "modules-right": ["custom/htlx", "clock"],
+//
+//   2. Add this block to the top-level object.
+//
+// While Awake is on the module shows an awake indicator, and while a window is
+// pinned on top it shows the pinned count. When nothing is active
+// `htlx status --waybar` prints an empty text, and "hide-empty-text" makes
+// Waybar hide the module until something is.
+//
+// The module's class is "awake" while awake and "pinned" while only windows
+// are pinned, so ~/.config/waybar/style.css can pick it out:
+//
+//   #custom-htlx.awake  { ... }
+//   #custom-htlx.pinned { ... }
+{
+    "custom/htlx": {
+        "exec": "htlx status --waybar",
+        "return-type": "json",
+        "interval": 5,
+        "format": "{}",
+        "tooltip": true,
+        "hide-empty-text": true
+    }
+}

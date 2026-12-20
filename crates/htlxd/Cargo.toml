@@ -1,0 +1,22 @@
+[package]
+name = "htlxd"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "HTLX background daemon: pins, inhibitors, event stream, watchers"
+
+[[bin]]
+name = "htlxd"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+libc.workspace = true
+
+htlx-core.workspace = true
+htlx-hypr.workspace = true
+htlx-input.workspace = true

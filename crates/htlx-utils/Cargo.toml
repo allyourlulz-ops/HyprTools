@@ -1,0 +1,24 @@
+[package]
+name = "htlx-utils"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "The HTLX utilities: overlays, launcher, previewer, batch tools"
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+regex.workspace = true
+walkdir.workspace = true
+libc.workspace = true
+dirs.workspace = true
+pulldown-cmark.workspace = true
+image.workspace = true
+gtk.workspace = true
+
+htlx-core.workspace = true
+htlx-hypr.workspace = true
+htlx-input.workspace = true

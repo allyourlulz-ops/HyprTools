@@ -1,0 +1,20 @@
+[package]
+name = "htlx"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "HTLX: HyprToys for Linux — one command for every utility"
+
+[[bin]]
+name = "htlx"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+
+htlx-core.workspace = true
+htlx-hypr.workspace = true
+htlx-utils.workspace = true

@@ -1,0 +1,22 @@
+#!/bin/sh
+# AppRun for the HTLX AppImage.
+#
+# With no arguments it opens the dashboard; with any arguments it behaves like
+# the `htlx` CLI, so `./htlx-x86_64.AppImage doctor` and friends work.
+set -eu
+
+HERE="$(dirname "$(readlink -f "$0")")"
+export PATH="$HERE/usr/bin:$PATH"
+export XDG_DATA_DIRS="$HERE/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+
+if [ -n "${APPIMAGE:-}" ]; then
+    export HTLX_BIN="${HTLX_BIN:-$APPIMAGE}"
+elif [ -z "${HTLX_BIN:-}" ]; then
+    export HTLX_BIN="$HERE/usr/bin/htlx"
+fi
+
+if [ "$#" -gt 0 ]; then
+    exec "$HERE/usr/bin/htlx" "$@"
+fi
+
+exec "$HERE/usr/bin/htlx-settings"

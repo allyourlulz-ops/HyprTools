@@ -1,0 +1,58 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/htlx-core",
+    "crates/htlx-hypr",
+    "crates/htlx-input",
+    "crates/htlx-utils",
+    "crates/htlxd",
+    "crates/htlx",
+    "crates/htlx-settings",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.79"
+license = "MIT"
+authors = ["HTLX contributors"]
+repository = "https://github.com/htlx-linux/htlx"
+
+[workspace.dependencies]
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+regex = "1"
+walkdir = "2"
+libc = "0.2"
+dirs = "5"
+pulldown-cmark = "0.12"
+image = { version = "0.25", default-features = false, features = [
+    "png",
+    "jpeg",
+    "webp",
+    "gif",
+    "bmp",
+    "tiff",
+] }
+# Renamed to the names the code (and the gtk-rs documentation) uses: the
+# packages are `gtk4` and `libadwaita`, the crates are `gtk` and `adw`.
+# `v4_8` (GTK 4.8, 2022) is what brings in GtkContentFit, and with it
+# gdk::Texture::from_filename from v4_6, which the picture widgets use.
+gtk = { package = "gtk4", version = "0.9", features = ["v4_8"] }
+adw = { package = "libadwaita", version = "0.7", features = ["v1_4"] }
+
+htlx-core = { path = "crates/htlx-core" }
+htlx-hypr = { path = "crates/htlx-hypr" }
+htlx-input = { path = "crates/htlx-input" }
+htlx-utils = { path = "crates/htlx-utils" }
+
+[profile.release]
+lto = "thin"
+strip = true
+
+[profile.dev]
+# Overlays and the launcher are unusable at opt-level 0; the workspace is small
+# enough that optimising dependencies does not slow iteration noticeably.
+opt-level = 1

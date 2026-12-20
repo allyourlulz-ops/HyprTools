@@ -1,0 +1,107 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  # The supported environment: Arch, Hyprland, the exact libraries an Arch
+  # install has. This is the job that decides whether HTLX builds for users.
+  arch:
+    name: Arch (supported)
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Install build dependencies
+        run: |
+          pacman -Syu --noconfirm
+          pacman -S --noconfirm --needed \
+            base-devel rust cargo git \
+            gtk4 libadwaita pkgconf
+
+      - uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: cargo --version && rustc --version
+
+      - name: Build
+        run: cargo build --workspace --all-targets
+
+      - name: Test
+        run: cargo test --workspace
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets
+
+  # Ubuntu proves the crates are not Arch-specific and gives a second library
+  # version (usually a slightly older GTK) as a sanity check.
+  ubuntu:
+    name: Ubuntu 24.04
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install GTK and Rust
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config libgtk-4-dev libadwaita-1-dev \
+            libglib2.0-dev
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - name: Build
+        run: cargo build --workspace --all-targets
+
+      - name: Test
+        run: cargo test --workspace
+
+  # The daemon and the headless utilities must build without GTK at all, so a
+  # server or a minimal container can run them.
+  headless:
+    name: Headless crates (no GTK)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Build core, hypr, input and the daemon
+        run: cargo build -p htlx-core -p htlx-hypr -p htlx-input -p htlxd
+      - name: Test the pure logic
+        run: cargo test -p htlx-core -p htlx-hypr -p htlx-input
+
+  scripts:
+    name: Shell scripts and manifests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: shellcheck
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y shellcheck
+          # Only errors fail the build; style advice is not a merge gate.
+          shellcheck -S error install.sh data/integrations/*.sh
+      - name: Manifests parse
+        run: |
+          python3 - <<'PY'
+          import tomllib
+          for path in ["Cargo.toml",
+                       "crates/htlx-core/Cargo.toml",
+                       "crates/htlx-hypr/Cargo.toml",
+                       "crates/htlx-input/Cargo.toml",
+                       "crates/htlx-utils/Cargo.toml",
+                       "crates/htlxd/Cargo.toml",
+                       "crates/htlx/Cargo.toml",
+                       "crates/htlx-settings/Cargo.toml"]:
+              with open(path, "rb") as handle:
+                  tomllib.load(handle)
+              print("ok", path)
+          PY

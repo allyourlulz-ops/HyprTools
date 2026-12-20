@@ -1,0 +1,27 @@
+[Unit]
+Description=HTLX daemon — pins, inhibitors and watchers for HyprToys for Linux
+Documentation=man:htlx(1) https://github.com/htlx-linux/htlx
+PartOf=graphical-session.target
+After=graphical-session.target
+ConditionEnvironment=WAYLAND_DISPLAY
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/htlxd run
+ExecStop=/usr/bin/htlx daemon stop
+Restart=on-failure
+RestartSec=3
+
+# The click highlighter and Quick Accent read /dev/input; membership of the
+# input group is the intended way to grant that.
+SupplementaryGroups=input
+
+# The daemon writes the config, the Hyprland keybind fragment and its cache.
+ProtectSystem=strict
+ProtectHome=false
+PrivateTmp=yes
+NoNewPrivileges=yes
+ReadWritePaths=%h/.config %h/.cache %h/.local/share %t
+
+[Install]
+WantedBy=graphical-session.target

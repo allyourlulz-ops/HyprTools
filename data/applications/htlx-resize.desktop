@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Action
+Name=Resize with HTLX
+Tooltip=Resize the selected images
+Profiles=htlx-resize;
+
+[Desktop Action htlx-resize]
+Name=Resize with HTLX
+Exec=sh -c 'size=$(zenity --entry --title="Resize images" --text="Width, height or percent (for example 1600, 1600x900, 50%%)" --entry-text="50%%"); [ -n "$size" ] && htlx image-resizer -w "$size" "$@"' htlx %F

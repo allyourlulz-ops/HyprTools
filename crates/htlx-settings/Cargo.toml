@@ -1,0 +1,23 @@
+[package]
+name = "htlx-settings"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "HTLX settings dashboard (GTK4 + libadwaita)"
+
+[[bin]]
+name = "htlx-settings"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+toml.workspace = true
+serde_json.workspace = true
+
+gtk.workspace = true
+adw.workspace = true
+
+htlx-core.workspace = true
+htlx-hypr.workspace = true
+htlx-utils.workspace = true

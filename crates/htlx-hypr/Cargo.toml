@@ -1,0 +1,13 @@
+[package]
+name = "htlx-hypr"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Hyprland IPC client, event stream and keybind generation for HTLX"
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+htlx-core.workspace = true
