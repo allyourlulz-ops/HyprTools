@@ -513,7 +513,13 @@ pub fn activate(ctx: &Ctx, hit: &Hit) -> Result<()> {
             Ok(())
         }
         Kind::File => {
-            util::spawn("xdg-open", &[&hit.payload])?;
+            if util::which("xdg-open") {
+                util::spawn("xdg-open", &[&hit.payload])?;
+            } else if util::which("gio") {
+                util::spawn("gio", &["open", &hit.payload])?;
+            } else {
+                bail!("cannot open files: install xdg-utils (xdg-open) or glib2 (gio)");
+            }
             Ok(())
         }
         Kind::Window => {
@@ -578,6 +584,7 @@ fn launcher(ctx: &Ctx, initial: String) -> Result<()> {
 
     let list = gtk::ListBox::new();
     list.set_selection_mode(gtk::SelectionMode::Single);
+    list.set_activate_on_single_click(true);
     let scroller = gtk::ScrolledWindow::new();
     scroller.set_child(Some(&list));
     scroller.set_vexpand(true);
@@ -642,13 +649,48 @@ fn launcher(ctx: &Ctx, initial: String) -> Result<()> {
     }
 
     let chosen = std::rc::Rc::new(std::cell::Cell::new(false));
+    // Capture phase: GtkEntry handles Return and the arrow keys itself, so a
+    // bubbling controller on the window would never see them.
     let keys = gtk::EventControllerKey::new();
+    keys.set_propagation_phase(gtk::PropagationPhase::Capture);
     {
         let list = list.clone();
         let results = results.clone();
+        let status = status.clone();
         let window = window.clone();
         let chosen = chosen.clone();
         let ctx = ctx.clone();
+        let run_selected = std::rc::Rc::new(move |explicit: Option<i32>| {
+            let index = explicit
+                .or_else(|| list.selected_row().map(|row| row.index()))
+                .unwrap_or(0);
+            let hit = results.borrow().get(index.max(0) as usize).cloned();
+            let Some(hit) = hit else {
+                return;
+            };
+            match activate(&ctx, &hit) {
+                Ok(()) => {
+                    chosen.set(true);
+                    window.close();
+                }
+                Err(err) => {
+                    status.set_text(&format!("Could not open {}: {err}", hit.title));
+                }
+            }
+        });
+
+        {
+            let run_selected = run_selected.clone();
+            entry.connect_activate(move |_| run_selected(None));
+        }
+        {
+            let run_selected = run_selected.clone();
+            list.connect_row_activated(move |_, row| run_selected(Some(row.index())));
+        }
+
+        let list = list.clone();
+        let results = results.clone();
+        let window = window.clone();
         keys.connect_key_pressed(move |_, keyval, _code, _state| {
             let name = keyval.name().map(|n| n.to_string()).unwrap_or_default();
             match name.as_str() {
@@ -672,14 +714,8 @@ fn launcher(ctx: &Ctx, initial: String) -> Result<()> {
                     }
                     return gtk::glib::Propagation::Stop;
                 }
-                "Return" => {
-                    let index = list.selected_row().map(|row| row.index()).unwrap_or(0);
-                    let hit = results.borrow().get(index as usize).cloned();
-                    if let Some(hit) = hit {
-                        let _ = activate(&ctx, &hit);
-                        chosen.set(true);
-                    }
-                    window.close();
+                "Return" | "KP_Enter" => {
+                    run_selected(None);
                     return gtk::glib::Propagation::Stop;
                 }
                 _ => {}
