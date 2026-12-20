@@ -458,12 +458,19 @@ fn picker(ctx: &Ctx) -> Result<()> {
     let store = Rc::new(RefCell::new(Store::open(store_dir())?));
 
     gtk::init().context("GTK could not open a display")?;
-    let window = gtk::Window::builder()
-        .title("HTLX Clipboard History")
-        .decorated(false)
-        .default_width(720)
-        .default_height(460)
-        .build();
+    let shot = ctx
+        .hypr()
+        .ok()
+        .and_then(|hypr| hypr.focused_monitor().ok())
+        .and_then(|monitor| crate::capture::capture_monitor(&monitor).ok());
+    let (window, card) = crate::overlay::popup(
+        "HTLX Clipboard History",
+        "htlx-clipboard-history",
+        shot.as_ref().map(|shot| shot.path.as_path()),
+        720,
+        460,
+    );
+    drop(shot);
 
     let container = gtk::Box::new(gtk::Orientation::Vertical, 0);
     let query = gtk::Entry::builder()
@@ -491,7 +498,8 @@ fn picker(ctx: &Ctx) -> Result<()> {
     status.add_css_class("dim-label");
     container.append(&status);
 
-    window.set_child(Some(&container));
+    container.set_vexpand(true);
+    card.append(&container);
 
     let results: Rc<RefCell<Vec<Entry>>> = Rc::new(RefCell::new(Vec::new()));
 
@@ -518,7 +526,9 @@ fn picker(ctx: &Ctx) -> Result<()> {
     };
 
     let chosen: Rc<Cell<Option<u64>>> = Rc::new(Cell::new(None));
+    // Capture phase, so Return and the arrows reach this before the search entry.
     let keys = gtk::EventControllerKey::new();
+    keys.set_propagation_phase(gtk::PropagationPhase::Capture);
     {
         let list = list.clone();
         let results = results.clone();
@@ -594,6 +604,19 @@ fn picker(ctx: &Ctx) -> Result<()> {
     }
     window.add_controller(keys);
 
+    list.set_activate_on_single_click(true);
+    {
+        let results = results.clone();
+        let window = window.clone();
+        let chosen = chosen.clone();
+        list.connect_row_activated(move |_, row| {
+            if let Some(entry) = results.borrow().get(row.index() as usize) {
+                chosen.set(Some(entry.id));
+            }
+            window.close();
+        });
+    }
+
     {
         let refresh = refresh.clone();
         query.connect_changed(move |entry| refresh(&entry.text()));
@@ -605,6 +628,16 @@ fn picker(ctx: &Ctx) -> Result<()> {
 
     let main_loop = gtk::glib::MainLoop::new(None, false);
     let quitter = main_loop.clone();
+    // close-request, not just destroy: the handlers above keep clones of the
+    // window, so its destroy signal never fired and the process stayed running
+    // after the window closed.
+    {
+        let quitter = quitter.clone();
+        window.connect_close_request(move |_| {
+            quitter.quit();
+            gtk::glib::Propagation::Proceed
+        });
+    }
     window.connect_destroy(move |_| quitter.quit());
     main_loop.run();
 

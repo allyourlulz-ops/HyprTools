@@ -852,6 +852,7 @@ fn announce_overlay(name: &str, ctx: &Ctx) -> Result<()> {
     overlay::Overlay::new(overlay::OverlayConfig {
         title: "HTLX Mouse Without Borders".into(),
         backdrop: None,
+        origin: (0.0, 0.0),
         crosshair: false,
         escape_cancels: true,
     })

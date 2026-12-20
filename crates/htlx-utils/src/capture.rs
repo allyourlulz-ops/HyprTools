@@ -26,6 +26,14 @@ pub struct Capture {
     pub scale: f64,
 }
 
+// The PNG is only needed while the overlay that shows it is open; without this
+// every colour pick, ruler and guide left a full-screen capture in the cache.
+impl Drop for Capture {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
 impl Capture {
     pub fn width(&self) -> u32 {
         self.image.width()

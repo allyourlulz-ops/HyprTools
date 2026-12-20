@@ -78,6 +78,7 @@ impl Args {
     }
 
     /// A flag that may be spelled two ways.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn any(&self, names: &[&str]) -> bool {
         names.iter().any(|name| self.has(name))
     }

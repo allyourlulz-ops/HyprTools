@@ -294,6 +294,9 @@ fn desktop_hit(text: &str) -> Option<Hit> {
     let mut exec = None;
     let mut comment = None;
     let mut hidden = false;
+    let mut terminal = false;
+    let mut try_exec = None;
+    let mut kind = None;
     let mut in_entry = false;
 
     for line in text.lines() {
@@ -312,23 +315,72 @@ fn desktop_hit(text: &str) -> Option<Hit> {
             "Name" => name = Some(value.trim().to_string()),
             "Exec" => exec = Some(value.trim().to_string()),
             "Comment" => comment = Some(value.trim().to_string()),
+            "Terminal" if value.trim().eq_ignore_ascii_case("true") => terminal = true,
+            "TryExec" => try_exec = Some(value.trim().to_string()),
+            "Type" => kind = Some(value.trim().to_string()),
             "NoDisplay" if value.trim().eq_ignore_ascii_case("true") => hidden = true,
             "Hidden" if value.trim().eq_ignore_ascii_case("true") => hidden = true,
             _ => {}
         }
     }
 
-    if hidden {
+    // Links and directories have no Exec to run, and an entry whose TryExec
+    // binary is missing belongs to an uninstalled program.
+    if hidden || kind.as_deref().is_some_and(|kind| kind != "Application") {
         return None;
+    }
+    if let Some(binary) = try_exec {
+        if !binary_exists(&binary) {
+            return None;
+        }
     }
     let name = name?;
     let exec = exec?;
+    let mut command = strip_field_codes(&exec);
+    if terminal {
+        // Terminal=true programs (htop, nvim) need a terminal around them, or
+        // they start with no window and exit at once.
+        command = format!("{} {}", terminal_prefix(), command);
+    }
     Some(Hit::new(
         Kind::App,
         name,
         comment.unwrap_or_else(|| exec.clone()),
-        strip_field_codes(&exec),
+        command,
     ))
+}
+
+fn binary_exists(binary: &str) -> bool {
+    if binary.contains('/') {
+        return std::path::Path::new(binary).exists();
+    }
+    std::env::var_os("PATH")
+        .map(|path| std::env::split_paths(&path).any(|dir| dir.join(binary).is_file()))
+        .unwrap_or(false)
+}
+
+/// The command that runs a program in a terminal: `$TERMINAL -e`, else the
+/// first of the usual terminals that is installed (xdg-terminal-exec takes the
+/// command directly).
+fn terminal_prefix() -> String {
+    if let Ok(terminal) = std::env::var("TERMINAL") {
+        if !terminal.trim().is_empty() {
+            return format!("{} -e", terminal.trim());
+        }
+    }
+    if binary_exists("xdg-terminal-exec") {
+        return "xdg-terminal-exec".to_string();
+    }
+    for terminal in ["kitty", "alacritty", "foot", "ghostty", "wezterm", "konsole", "gnome-terminal"] {
+        if binary_exists(terminal) {
+            return match terminal {
+                "gnome-terminal" => "gnome-terminal --".to_string(),
+                "wezterm" => "wezterm start --".to_string(),
+                _ => format!("{terminal} -e"),
+            };
+        }
+    }
+    "xterm -e".to_string()
 }
 
 /// `kitty -e nvim %F` → `kitty -e nvim`
@@ -564,12 +616,21 @@ fn launcher(ctx: &Ctx, initial: String) -> Result<()> {
     use gtk::prelude::*;
 
     gtk::init().context("GTK could not open a display")?;
-    let window = gtk::Window::builder()
-        .title("HTLX Run")
-        .decorated(false)
-        .default_width(720)
-        .default_height(460)
-        .build();
+    // A frozen copy of the screen behind the panel, as the other overlays do;
+    // without Hyprland (or grim) the panel sits on a plain background.
+    let shot = ctx
+        .hypr()
+        .ok()
+        .and_then(|hypr| hypr.focused_monitor().ok())
+        .and_then(|monitor| crate::capture::capture_monitor(&monitor).ok());
+    let (window, card) = crate::overlay::popup(
+        "HTLX Run",
+        "htlx-run",
+        shot.as_ref().map(|shot| shot.path.as_path()),
+        720,
+        460,
+    );
+    drop(shot);
 
     let container = gtk::Box::new(gtk::Orientation::Vertical, 0);
     let entry = gtk::Entry::builder()
@@ -599,7 +660,8 @@ fn launcher(ctx: &Ctx, initial: String) -> Result<()> {
     status.add_css_class("dim-label");
     container.append(&status);
 
-    window.set_child(Some(&container));
+    container.set_vexpand(true);
+    card.append(&container);
 
     let results: std::rc::Rc<std::cell::RefCell<Vec<Hit>>> =
         std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
@@ -735,6 +797,16 @@ fn launcher(ctx: &Ctx, initial: String) -> Result<()> {
 
     let main_loop = gtk::glib::MainLoop::new(None, false);
     let quitter = main_loop.clone();
+    // close-request, not just destroy: the handlers above keep clones of the
+    // window, so its destroy signal never fired and the process stayed running
+    // after the window closed.
+    {
+        let quitter = quitter.clone();
+        window.connect_close_request(move |_| {
+            quitter.quit();
+            gtk::glib::Propagation::Proceed
+        });
+    }
     window.connect_destroy(move |_| quitter.quit());
     main_loop.run();
     let _ = chosen.get();
@@ -824,6 +896,15 @@ Type=Application
         // A key from another group must not be picked up.
         let tricky = "[Desktop Action new]\nName=Wrong\n[Desktop Entry]\nName=Right\nExec=right\n";
         assert_eq!(desktop_hit(tricky).unwrap().title, "Right");
+    }
+
+    #[test]
+    fn terminal_entries_are_wrapped_and_links_skipped() {
+        let hit = desktop_hit("[Desktop Entry]\nType=Application\nName=Top\nExec=htop\nTerminal=true\n").unwrap();
+        assert!(hit.payload.ends_with(" htop"), "{}", hit.payload);
+        assert_ne!(hit.payload, "htop");
+        assert!(desktop_hit("[Desktop Entry]\nType=Link\nName=Site\nURL=https://example.com\n").is_none());
+        assert!(desktop_hit("[Desktop Entry]\nName=Gone\nExec=gone\nTryExec=/no/such/binary\n").is_none());
     }
 
     #[test]

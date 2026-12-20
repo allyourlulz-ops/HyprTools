@@ -4,8 +4,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use adw::prelude::*;
-use gtk::prelude::*;
-use anyhow::{Context, Result};
+use anyhow::Result;
 
 use htlx_core::config::Config;
 use htlx_core::{ipc, module, paths, ModuleInfo, MODULES};
@@ -68,6 +67,7 @@ fn build(app: &adw::Application) -> Result<()> {
 
     let header = adw::HeaderBar::new();
     let title = adw::WindowTitle::new("HTLX", "HyprToys for Linux");
+    title.set_tooltip_text(Some(&format!("Configuration: {}", config_location())));
     header.set_title_widget(Some(&title));
 
     let keybinds_button = gtk::Button::builder()
@@ -109,7 +109,7 @@ fn build(app: &adw::Application) -> Result<()> {
     setup_button.set_margin_start(10);
     setup_button.set_margin_end(10);
     let setup_content = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-    let setup_icon = gtk::Image::from_icon_name("emblem-system-symbolic");
+    let setup_icon = gtk::Image::from_icon_name("preferences-system-symbolic");
     let setup_label = gtk::Label::new(Some("Setup"));
     setup_label.set_xalign(0.0);
     setup_label.set_hexpand(true);
@@ -1117,13 +1117,13 @@ fn utility_binary() -> std::path::PathBuf {
         .unwrap_or_else(|| std::path::PathBuf::from("htlx"))
 }
 
-fn toast(overlay: &adw::ToastOverlay, message: &str) {
-    overlay.add_toast(adw::Toast::new(message));
-}
-
 /// Human-readable configuration location, for the header tooltip.
 pub fn config_location() -> String {
     paths::config_file().display().to_string()
+}
+
+fn toast(overlay: &adw::ToastOverlay, message: &str) {
+    overlay.add_toast(adw::Toast::new(message));
 }
 
 #[cfg(test)]

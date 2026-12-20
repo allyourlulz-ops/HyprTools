@@ -201,6 +201,12 @@ pub struct OverlayConfig {
     pub escape_cancels: bool,
     /// Draw a crosshair at the pointer.
     pub crosshair: bool,
+    /// The monitor's top-left in Hyprland's global coordinates. Modules work in
+    /// global coordinates (the cursor position, window rectangles, the capture's
+    /// region); the overlay shifts painting and events by this so they line up on
+    /// a monitor that does not start at 0,0. Before this, a second monitor got
+    /// colour samples of black and panels drawn off-screen.
+    pub origin: (f64, f64),
 }
 
 impl Default for OverlayConfig {
@@ -210,6 +216,7 @@ impl Default for OverlayConfig {
             backdrop: None,
             escape_cancels: true,
             crosshair: false,
+            origin: (0.0, 0.0),
         }
     }
 }
@@ -297,6 +304,8 @@ impl Overlay {
         let pointer = Rc::new(Cell::new((0.0f64, 0.0f64)));
         let escape_cancels = self.config.escape_cancels;
         let crosshair = self.config.crosshair;
+        let (ox, oy) = self.config.origin;
+        scene.borrow_mut().origin = (ox, oy);
         let main_loop = gtk::glib::MainLoop::new(None, false);
 
         // Paint.
@@ -304,24 +313,11 @@ impl Overlay {
             let scene = scene.clone();
             let pointer = pointer.clone();
             drawing.set_draw_func(move |_, cr, width, height| {
+                cr.translate(-ox, -oy);
                 let scene = scene.borrow();
                 let pointer = pointer.get();
                 paint!(cr, scene, width as f64, height as f64, crosshair, pointer);
             });
-        }
-
-        // Every controller shares one dispatcher.
-        macro_rules! dispatch {
-            ($event:expr) => {{
-                {
-                    let mut scene = scene.borrow_mut();
-                    handler.borrow_mut()(&$event, &mut scene, &control);
-                }
-                drawing.queue_draw();
-                if control.is_finished() {
-                    main_loop.quit();
-                }
-            }};
         }
 
         // Every controller routes through this, so Escape, quitting and
@@ -385,6 +381,7 @@ impl Overlay {
             let main_loop = main_loop.clone();
             let pointer = pointer.clone();
             motion.connect_motion(move |_, x, y| {
+                let (x, y) = (x + ox, y + oy);
                 pointer.set((x, y));
                 dispatch(
                     &scene,
@@ -406,6 +403,7 @@ impl Overlay {
             let control = control.clone();
             let main_loop = main_loop.clone();
             clicks.connect_pressed(move |gesture, _n, x, y| {
+                let (x, y) = (x + ox, y + oy);
                 dispatch(
                     &scene,
                     &handler,
@@ -427,6 +425,7 @@ impl Overlay {
             let control = control.clone();
             let main_loop = main_loop.clone();
             clicks.connect_released(move |gesture, _n, x, y| {
+                let (x, y) = (x + ox, y + oy);
                 dispatch(
                     &scene,
                     &handler,
@@ -466,8 +465,14 @@ impl Overlay {
         }
         window.add_controller(scroll);
 
+        // Give the overlay a focus widget. With nothing focusable inside, some
+        // compositors never delivered key events (Escape did nothing) until the
+        // pointer had clicked the window once.
+        drawing.set_focusable(true);
+        drawing.set_can_focus(true);
         window.present();
         window.fullscreen();
+        drawing.grab_focus();
 
         // Let the module paint its initial scene.
         dispatch(
@@ -548,6 +553,86 @@ fn make_transparent(window: &gtk::Window) {
     window.add_css_class("htlx-transparent");
 }
 
+/// A centred panel over a frozen, dimmed copy of the screen, for the launcher
+/// and the clipboard picker.
+///
+/// The window is fullscreen for the same reason the overlays are: Hyprland
+/// tiles an ordinary window, so a 720×460 launcher used to shove the open
+/// windows aside instead of floating over them. A click outside the panel
+/// closes it. Returns the window and the box to fill.
+pub fn popup(title: &str, app_id: &str, backdrop: Option<&std::path::Path>, width: i32, height: i32) -> (gtk::Window, gtk::Box) {
+    gtk::glib::set_prgname(Some(app_id));
+    let window = gtk::Window::builder()
+        .title(title)
+        .decorated(false)
+        .build();
+    window.add_css_class("htlx-popup");
+
+    let provider = gtk::CssProvider::new();
+    provider.load_from_data(
+        "window.htlx-popup { background-color: #000000; }\n\
+         .htlx-popup-dim { background-color: alpha(black, 0.35); }\n\
+         .htlx-popup-card { background-color: @theme_bg_color; color: @theme_fg_color;\n\
+             border-radius: 14px; box-shadow: 0 8px 32px alpha(black, 0.45); }",
+    );
+    if let Some(display) = gtk::gdk::Display::default() {
+        gtk::style_context_add_provider_for_display(
+            &display,
+            &provider,
+            gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+        );
+    }
+
+    let layout = gtk::Overlay::new();
+    let base: gtk::Widget = match backdrop.and_then(|path| gtk::gdk::Texture::from_filename(path).ok()) {
+        Some(texture) => {
+            let picture = gtk::Picture::for_paintable(&texture);
+            picture.set_content_fit(gtk::ContentFit::Fill);
+            picture.set_can_shrink(true);
+            picture.upcast()
+        }
+        None => gtk::Box::new(gtk::Orientation::Vertical, 0).upcast(),
+    };
+    base.set_hexpand(true);
+    base.set_vexpand(true);
+    layout.set_child(Some(&base));
+
+    let dim = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    dim.add_css_class("htlx-popup-dim");
+    dim.set_hexpand(true);
+    dim.set_vexpand(true);
+    layout.add_overlay(&dim);
+
+    let card = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    card.add_css_class("htlx-popup-card");
+    card.set_size_request(width, height);
+    card.set_halign(gtk::Align::Center);
+    card.set_valign(gtk::Align::Center);
+    card.set_overflow(gtk::Overflow::Hidden);
+    layout.add_overlay(&card);
+
+    {
+        let window = window.clone();
+        let card_ref = card.clone();
+        let clicks = gtk::GestureClick::new();
+        clicks.connect_pressed(move |gesture, _, x, y| {
+            let Some(widget) = gesture.widget() else { return };
+            let inside = card_ref
+                .compute_bounds(&widget)
+                .map(|b| x >= b.x() as f64 && y >= b.y() as f64 && x <= (b.x() + b.width()) as f64 && y <= (b.y() + b.height()) as f64)
+                .unwrap_or(true);
+            if !inside {
+                window.close();
+            }
+        });
+        dim.add_controller(clicks);
+    }
+
+    window.set_child(Some(&layout));
+    window.fullscreen();
+    (window, card)
+}
+
 /// A window with one selectable, wrapping label. For messages that should not
 /// scroll away with the terminal.
 pub fn message_window(title: &str, body: &str) -> Result<()> {
@@ -569,6 +654,16 @@ pub fn message_window(title: &str, body: &str) -> Result<()> {
 
     let main_loop = gtk::glib::MainLoop::new(None, false);
     let quitter = main_loop.clone();
+    // close-request, not just destroy: the handlers above keep clones of the
+    // window, so its destroy signal never fired and the process stayed running
+    // after the window closed.
+    {
+        let quitter = quitter.clone();
+        window.connect_close_request(move |_| {
+            quitter.quit();
+            gtk::glib::Propagation::Proceed
+        });
+    }
     window.connect_destroy(move |_| quitter.quit());
     main_loop.run();
     Ok(())
@@ -580,7 +675,8 @@ pub fn hints(scene: &mut Scene, width: f64, height: f64, text: &str) {
     let padding = 10.0;
     let text_width = size * 0.60 * text.chars().count() as f64;
     let box_width = text_width + padding * 2.0;
-    let x = ((width - box_width) / 2.0).max(8.0);
+    // `width` is the monitor's width; `height` is its bottom edge, already global.
+    let x = scene.origin.0 + ((width - box_width) / 2.0).max(8.0);
     let y = height - 56.0;
     scene.filled(x, y, box_width, size + padding * 2.0, Rgba::PANEL);
     scene.text(

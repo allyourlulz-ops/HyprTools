@@ -148,6 +148,7 @@ pub fn run(ctx: &Ctx) -> Result<()> {
 
     overlay::Overlay::new(overlay::OverlayConfig {
         title: "HTLX Shortcut Guide".into(),
+            origin: (monitor.x as f64, monitor.y as f64),
         backdrop,
         crosshair: false,
         ..Default::default()

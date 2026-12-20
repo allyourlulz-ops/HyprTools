@@ -82,6 +82,7 @@ pub fn run(ctx: &Ctx, options: Options) -> Result<()> {
 
         let code = overlay::Overlay::new(overlay::OverlayConfig {
             title: "HTLX Screen Ruler".into(),
+            origin: (monitor.x as f64, monitor.y as f64),
             backdrop: Some(backdrop),
             crosshair: true,
             ..Default::default()

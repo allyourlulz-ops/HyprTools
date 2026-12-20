@@ -987,6 +987,7 @@ fn pick(ctx: &Ctx, gap: f64) -> Result<()> {
 
     let config = overlay::OverlayConfig {
         title: "HTLX FancyZones".into(),
+            origin: (monitor.x as f64, monitor.y as f64),
         backdrop,
         crosshair: true,
         escape_cancels: true,
@@ -1133,6 +1134,7 @@ fn drag_snap(ctx: &Ctx, gap: f64, address: &str) -> Result<()> {
 
         overlay::Overlay::new(overlay::OverlayConfig {
             title: "HTLX FancyZones drop".into(),
+            origin: (monitor.x as f64, monitor.y as f64),
             // No backdrop: the dragged window must stay visible under the
             // highlight, so the overlay is transparent apart from the target.
             backdrop: None,
@@ -1369,6 +1371,7 @@ fn run_editor(
     let saved_for_editor = saved.clone();
     let code = overlay::Overlay::new(overlay::OverlayConfig {
         title: "HTLX FancyZones editor".into(),
+            origin: (monitor.x as f64, monitor.y as f64),
         backdrop,
         crosshair: true,
         escape_cancels: true,
@@ -1837,6 +1840,16 @@ fn ask_name(default: &str) -> Result<Option<String>> {
     }
 
     let quitter = main_loop.clone();
+    // close-request, not just destroy: the handlers above keep clones of the
+    // window, so its destroy signal never fired and the process stayed running
+    // after the window closed.
+    {
+        let quitter = quitter.clone();
+        window.connect_close_request(move |_| {
+            quitter.quit();
+            gtk::glib::Propagation::Proceed
+        });
+    }
     window.connect_destroy(move |_| quitter.quit());
 
     window.present();

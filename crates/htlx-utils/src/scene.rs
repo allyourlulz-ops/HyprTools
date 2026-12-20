@@ -128,6 +128,9 @@ pub enum Shape {
 #[derive(Debug, Clone, Default)]
 pub struct Scene {
     pub shapes: Vec<Shape>,
+    /// The monitor's top-left in Hyprland's global coordinates. Overlays paint
+    /// and report events in global coordinates; this is where the window starts.
+    pub origin: (f64, f64),
 }
 
 impl Scene {

@@ -54,7 +54,6 @@ pub struct Options {
 }
 
 pub fn run(ctx: &Ctx, options: Options) -> Result<()> {
-    let _ = ctx;
     let initial: Vec<char> = match options.base {
         Some(base) if !variants(base).is_empty() => variants(base).to_vec(),
         _ => letters(),
@@ -62,12 +61,27 @@ pub fn run(ctx: &Ctx, options: Options) -> Result<()> {
     let out = options.out.clone();
     let chosen: std::rc::Rc<std::cell::Cell<Option<char>>> = std::rc::Rc::new(std::cell::Cell::new(None));
 
-    // Lay the accents out in a grid: columns of 8, sized to the monitor.
-    let columns = 8usize;
+    // Lay the accents out in a grid of up to 8 columns, centred on the monitor
+    // over a frozen copy of the screen. (Without a backdrop the fullscreen window
+    // showed black: a compositor does not draw the windows behind a fullscreen
+    // one, so the "leave the application visible" idea never worked.)
+    let columns = initial.len().clamp(1, 8);
     let cell = 84.0;
     let rows = initial.len().div_ceil(columns).max(1);
     let width = columns as f64 * cell;
-    let height = rows as f64 * cell + 80.0;
+    let height = rows as f64 * cell + 52.0;
+    let monitor = ctx.hypr().ok().and_then(|hypr| hypr.focused_monitor().ok());
+    let shot = monitor
+        .as_ref()
+        .and_then(|monitor| crate::capture::capture_monitor(monitor).ok());
+    let backdrop = shot.as_ref().map(|shot| shot.path.clone());
+    let (ox, oy) = match &monitor {
+        Some(monitor) => (
+            ((monitor.width as f64 / monitor.scale()) - width).max(0.0) / 2.0,
+            ((monitor.height as f64 / monitor.scale()) - height).max(0.0) / 2.0,
+        ),
+        None => (0.0, 0.0),
+    };
 
     {
         let chosen = chosen.clone();
@@ -76,7 +90,7 @@ pub fn run(ctx: &Ctx, options: Options) -> Result<()> {
         // screen takeover, and it leaves the application visible behind it.
         overlay::Overlay::new(overlay::OverlayConfig {
             title: "HTLX Quick Accent".into(),
-            backdrop: None,
+            backdrop,
             crosshair: false,
             ..Default::default()
         })
@@ -97,9 +111,14 @@ pub fn run(ctx: &Ctx, options: Options) -> Result<()> {
                     }
                 }
                 overlay::Event::Press { x, y, .. } => {
-                    let column = (*x / cell) as usize;
-                    let row = ((*y - 40.0) / cell) as usize;
-                    if *y > 40.0 && column < columns {
+                    let (x, y) = (*x - ox, *y - oy);
+                    if x < 0.0 || x >= width || y < 40.0 || y >= height {
+                        control.quit_with(1);
+                        return;
+                    }
+                    let column = (x / cell) as usize;
+                    let row = ((y - 40.0) / cell) as usize;
+                    if column < columns {
                         let index = row * columns + column;
                         if let Some(character) = items.get(index) {
                             chosen.set(Some(*character));
@@ -112,10 +131,10 @@ pub fn run(ctx: &Ctx, options: Options) -> Result<()> {
             }
 
             scene.clear();
-            scene.filled(0.0, 0.0, width, height, Rgba::PANEL);
+            scene.filled(ox, oy, width, height, Rgba::PANEL);
             scene.text(
-                16.0,
-                28.0,
+                ox + 16.0,
+                oy + 28.0,
                 "Quick Accent",
                 Rgba::ACCENT,
                 18.0,
@@ -124,8 +143,8 @@ pub fn run(ctx: &Ctx, options: Options) -> Result<()> {
             for (index, character) in items.iter().enumerate() {
                 let column = index % columns;
                 let row = index / columns;
-                let x = column as f64 * cell;
-                let y = 40.0 + row as f64 * cell;
+                let x = ox + column as f64 * cell;
+                let y = oy + 40.0 + row as f64 * cell;
                 scene.filled(
                     x + 4.0,
                     y + 4.0,
@@ -152,6 +171,7 @@ pub fn run(ctx: &Ctx, options: Options) -> Result<()> {
             }
         })?;
     }
+    drop(shot);
 
     let Some(character) = chosen.get() else {
         return Ok(());

@@ -47,6 +47,7 @@ fn spotlight(ctx: &Ctx) -> Result<()> {
 
     let code = overlay::Overlay::new(overlay::OverlayConfig {
         title: "HTLX Find My Mouse".into(),
+            origin: (monitor.x as f64, monitor.y as f64),
         backdrop,
         crosshair: false,
         ..Default::default()
@@ -94,10 +95,15 @@ fn crosshair(ctx: &Ctx) -> Result<()> {
     let monitor = hypr.focused_monitor()?;
     let area = monitor.rect();
     let position = std::rc::Rc::new(std::cell::Cell::new(hypr.cursor_pos().unwrap_or(area.center())));
+    // A frozen copy of the screen: the compositor draws nothing behind a
+    // fullscreen window, so a transparent overlay showed black.
+    let shot = crate::capture::capture_monitor(&monitor).ok();
+    let backdrop = shot.as_ref().map(|shot| shot.path.clone());
 
     overlay::Overlay::new(overlay::OverlayConfig {
         title: "HTLX Crosshairs".into(),
-        backdrop: None,
+        backdrop,
+        origin: (area.x, area.y),
         crosshair: true,
         escape_cancels: true,
     })
@@ -111,17 +117,14 @@ fn crosshair(ctx: &Ctx) -> Result<()> {
         }
         let (x, y) = position.get();
         scene.clear();
-        // Two long lines across the monitor, with a gap at the pointer.
-        scene.line(
-            vec![(area.x, y), (x - 24.0, y), (x + 24.0, y), (area.right(), y)],
-            Rgba::ACCENT.with_alpha(0.55),
-            1.0,
-        );
-        scene.line(
-            vec![(x, area.y), (x, y - 24.0), (x, y + 24.0), (x, area.bottom())],
-            Rgba::ACCENT.with_alpha(0.55),
-            1.0,
-        );
+        // Two long lines across the monitor, with a gap at the pointer. Each
+        // side is its own line: one polyline through all four points drew
+        // straight across the gap.
+        let colour = Rgba::ACCENT.with_alpha(0.55);
+        scene.line(vec![(area.x, y), (x - 24.0, y)], colour, 1.0);
+        scene.line(vec![(x + 24.0, y), (area.right(), y)], colour, 1.0);
+        scene.line(vec![(x, area.y), (x, y - 24.0)], colour, 1.0);
+        scene.line(vec![(x, y + 24.0), (x, area.bottom())], colour, 1.0);
         scene.text(
             x + 14.0,
             y - 12.0,
@@ -131,6 +134,7 @@ fn crosshair(ctx: &Ctx) -> Result<()> {
             crate::scene::Align::Left,
         );
     })?;
+    drop(shot);
     Ok(())
 }
 
@@ -196,6 +200,7 @@ pub fn ripple(x: f64, y: f64, button: u16) -> Result<()> {
     overlay::Overlay::new(overlay::OverlayConfig {
         title: "HTLX Highlighter".into(),
         backdrop: None,
+        origin: (0.0, 0.0),
         escape_cancels: true,
         crosshair: false,
     })

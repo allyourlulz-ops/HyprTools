@@ -61,28 +61,52 @@ pub fn kind_of(path: &Path) -> Kind {
 }
 
 /// Markdown rendered as styled spans: `(text, style)` where style is one of
-/// `h1`, `h2`, `h3`, `bold`, `italic`, `code`, `bullet`, `quote`, `link`.
+/// `body`, `h1`, `h2`, `h3`, `bold`, `italic`, `code`, `bullet`, `quote`, `link`.
+///
+/// Block structure is kept as newlines in the span text: a paragraph or heading
+/// ends with a blank line, a list item or table row with one line break, and a
+/// soft break inside a paragraph is a space (CommonMark renders it as one).
 pub fn markdown_spans(source: &str) -> Vec<(String, &'static str)> {
-    use pulldown_cmark::{Event, Options, Parser, Tag};
+    use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 
     let mut spans: Vec<(String, &'static str)> = Vec::new();
     let mut current = String::new();
     let mut style: &'static str = "body";
     let mut outer_styles: Vec<&'static str> = Vec::new();
+    // One entry per open list: `Some(n)` for an ordered list's next number.
+    let mut lists: Vec<Option<u64>> = Vec::new();
+    let mut first_cell = true;
 
-    let flush = |spans: &mut Vec<(String, &'static str)>, current: &mut String, style: &str| {
+    fn flush(spans: &mut Vec<(String, &'static str)>, current: &mut String, style: &str) {
         if !current.is_empty() {
             spans.push((std::mem::take(current), leak_style(style)));
         }
-    };
+    }
+    // A block ends with `breaks` newlines in total, counting the ones already
+    // at the end of the output, so nested blocks never stack blank lines.
+    fn end_block(spans: &mut Vec<(String, &'static str)>, current: &mut String, style: &str, breaks: usize) {
+        flush(spans, current, style);
+        let trailing = spans
+            .iter()
+            .rev()
+            .flat_map(|(text, _)| text.chars().rev())
+            .take_while(|c| *c == '\n')
+            .count();
+        if spans.is_empty() {
+            return;
+        }
+        if trailing < breaks {
+            spans.push(("\n".repeat(breaks - trailing), "body"));
+        }
+    }
 
     for event in Parser::new_ext(source, Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH) {
         match event {
             Event::Start(tag) => {
                 flush(&mut spans, &mut current, style);
                 outer_styles.push(style);
-                style = match tag {
-                    Tag::Heading { level, .. } => match level as u8 {
+                style = match &tag {
+                    Tag::Heading { level, .. } => match *level as u8 {
                         1 => "h1",
                         2 => "h2",
                         _ => "h3",
@@ -96,28 +120,75 @@ pub fn markdown_spans(source: &str) -> Vec<(String, &'static str)> {
                     // Container tags keep the style they are inside.
                     _ => style,
                 };
+                match tag {
+                    Tag::List(start) => lists.push(start),
+                    Tag::Item => {
+                        let depth = lists.len().saturating_sub(1);
+                        let marker = match lists.last_mut() {
+                            Some(Some(number)) => {
+                                let text = format!("{number}. ");
+                                *number += 1;
+                                text
+                            }
+                            _ => "• ".to_string(),
+                        };
+                        current.push_str(&"    ".repeat(depth));
+                        current.push_str("  ");
+                        current.push_str(&marker);
+                    }
+                    Tag::TableRow | Tag::TableHead => first_cell = true,
+                    Tag::TableCell => {
+                        if !first_cell {
+                            current.push_str("  │  ");
+                        }
+                        first_cell = false;
+                    }
+                    _ => {}
+                }
             }
-            Event::End(_) => {
-                flush(&mut spans, &mut current, style);
+            Event::End(tag) => {
+                match tag {
+                    TagEnd::Paragraph | TagEnd::Heading(_) | TagEnd::CodeBlock | TagEnd::Table | TagEnd::BlockQuote(_) => {
+                        // Inside a list item a paragraph only ends its line.
+                        let breaks = if lists.is_empty() { 2 } else { 1 };
+                        end_block(&mut spans, &mut current, style, breaks);
+                    }
+                    TagEnd::Item | TagEnd::TableRow | TagEnd::TableHead => {
+                        end_block(&mut spans, &mut current, style, 1)
+                    }
+                    TagEnd::List(_) => {
+                        lists.pop();
+                        end_block(&mut spans, &mut current, style, if lists.is_empty() { 2 } else { 1 });
+                    }
+                    _ => flush(&mut spans, &mut current, style),
+                }
                 style = outer_styles.pop().unwrap_or("body");
             }
-            Event::Text(text) => {
-                if style == "bullet" {
-                    current.push_str("  • ");
-                }
-                current.push_str(&text);
-            }
+            Event::Text(text) => current.push_str(&text),
             Event::Code(text) => {
                 flush(&mut spans, &mut current, style);
                 spans.push((text.to_string(), "code"));
             }
-            Event::SoftBreak | Event::HardBreak => {
-                flush(&mut spans, &mut current, style);
+            Event::SoftBreak => current.push(' '),
+            Event::HardBreak => current.push('\n'),
+            Event::Rule => {
+                end_block(&mut spans, &mut current, style, 1);
+                spans.push(("────────────────────\n\n".to_string(), "body"));
             }
             _ => {}
         }
     }
     flush(&mut spans, &mut current, style);
+    // No blank lines after the last block.
+    while let Some((text, _)) = spans.last_mut() {
+        let trimmed = text.trim_end_matches('\n').len();
+        if trimmed == 0 {
+            spans.pop();
+        } else {
+            text.truncate(trimmed);
+            break;
+        }
+    }
     spans
 }
 
@@ -329,6 +400,16 @@ fn window(file: PathBuf, kind: Kind, dpi: u32) -> Result<()> {
 
     let main_loop = gtk::glib::MainLoop::new(None, false);
     let quitter = main_loop.clone();
+    // close-request, not just destroy: the handlers above keep clones of the
+    // window, so its destroy signal never fired and the process stayed running
+    // after the window closed.
+    {
+        let quitter = quitter.clone();
+        window.connect_close_request(move |_| {
+            quitter.quit();
+            gtk::glib::Propagation::Proceed
+        });
+    }
     window.connect_destroy(move |_| quitter.quit());
     main_loop.run();
     Ok(())
@@ -364,7 +445,9 @@ fn ensure_tag(buffer: &gtk::TextBuffer, name: &str, style: &str) {
         "italic" => tag.set_style(gtk::pango::Style::Italic),
         "code" => {
             tag.set_family(Some("monospace"));
-            tag.set_background(Some("#1c1f26"));
+            // A translucent grey reads on light and dark themes alike; a fixed
+            // dark colour left dark text unreadable on the default light theme.
+            tag.set_background_rgba(Some(&gtk::gdk::RGBA::new(0.5, 0.5, 0.5, 0.18)));
         }
         "bullet" => {
             tag.set_left_margin(18);
@@ -468,6 +551,24 @@ mod tests {
         assert!(spans.iter().any(|(text, style)| text == "bold" && *style == "bold"));
         assert!(spans.iter().any(|(_, style)| *style == "code"));
         assert!(spans.iter().any(|(text, _)| text.contains('•')));
+    }
+
+    #[test]
+    fn markdown_keeps_block_structure() {
+        let text: String = markdown_spans("# Title\n\nOne\ntwo.\n\nNext **b** end.\n\n- a\n- b\n\n1. x\n2. y\n")
+            .into_iter()
+            .map(|(text, _)| text)
+            .collect();
+        assert_eq!(text, "Title\n\nOne two.\n\nNext b end.\n\n  • a\n  • b\n\n  1. x\n  2. y");
+    }
+
+    #[test]
+    fn markdown_list_items_get_one_bullet_each() {
+        let text: String = markdown_spans("- **bold** and `code` and *it*\n")
+            .into_iter()
+            .map(|(text, _)| text)
+            .collect();
+        assert_eq!(text.matches('•').count(), 1, "{text}");
     }
 
     #[test]

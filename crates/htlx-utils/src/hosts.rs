@@ -381,6 +381,16 @@ fn gui() -> Result<()> {
     window.present();
     let main_loop = gtk::glib::MainLoop::new(None, false);
     let quitter = main_loop.clone();
+    // close-request, not just destroy: the handlers above keep clones of the
+    // window, so its destroy signal never fired and the process stayed running
+    // after the window closed.
+    {
+        let quitter = quitter.clone();
+        window.connect_close_request(move |_| {
+            quitter.quit();
+            gtk::glib::Propagation::Proceed
+        });
+    }
     window.connect_destroy(move |_| quitter.quit());
     main_loop.run();
     Ok(())

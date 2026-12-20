@@ -109,6 +109,8 @@ fn zoom(ctx: &Ctx) -> Result<()> {
     picture.set_content_fit(gtk::ContentFit::Contain);
     picture.set_hexpand(true);
     picture.set_vexpand(true);
+    // A focus widget, so Escape and +/- arrive without clicking first.
+    picture.set_focusable(true);
     window.set_child(Some(&picture));
 
     let state = std::rc::Rc::new(std::cell::Cell::new((start, area.center())));
@@ -133,18 +135,18 @@ fn zoom(ctx: &Ctx) -> Result<()> {
                 visible_h,
             );
             let cropped = shot.crop(rect);
-            let resized = image::imageops::resize(
-                &cropped,
-                (visible_w * shot.scale) as u32,
-                (visible_h * shot.scale) as u32,
-                image::imageops::FilterType::Nearest,
+            // Hand the pixels to GTK directly. Encoding a PNG to disk and
+            // decoding it again on every pointer motion made zooming stutter.
+            let (width, height) = cropped.dimensions();
+            let bytes = gtk::glib::Bytes::from_owned(cropped.into_raw());
+            let texture = gtk::gdk::MemoryTexture::new(
+                width as i32,
+                height as i32,
+                gtk::gdk::MemoryFormat::R8g8b8a8,
+                &bytes,
+                width as usize * 4,
             );
-            let path = paths::cache_file("zoomit-frame.png");
-            if resized.save(&path).is_ok() {
-                if let Ok(texture) = gtk::gdk::Texture::from_filename(&path) {
-                    picture.set_paintable(Some(&texture));
-                }
-            }
+            picture.set_paintable(Some(&texture));
         })
     };
     repaint();
@@ -152,7 +154,6 @@ fn zoom(ctx: &Ctx) -> Result<()> {
     let keys = gtk::EventControllerKey::new();
     let main_loop = gtk::glib::MainLoop::new(None, false);
     {
-        let window = window.clone();
         let state = state.clone();
         let repaint = repaint.clone();
         let main_loop = main_loop.clone();
@@ -191,9 +192,20 @@ fn zoom(ctx: &Ctx) -> Result<()> {
     window.add_controller(motion);
 
     let destroy = main_loop.clone();
+    // close-request, not just destroy: the handlers above keep clones of the
+    // window, so its destroy signal never fired and the process stayed running
+    // after the window closed.
+    {
+        let destroy = destroy.clone();
+        window.connect_close_request(move |_| {
+            destroy.quit();
+            gtk::glib::Propagation::Proceed
+        });
+    }
     window.connect_destroy(move |_| destroy.quit());
     window.present();
     window.fullscreen();
+    picture.grab_focus();
     main_loop.run();
     let _ = &window;
     Ok(())
@@ -322,6 +334,7 @@ fn draw(ctx: &Ctx) -> Result<()> {
 
         let code = overlay::Overlay::new(overlay::OverlayConfig {
             title: "HTLX ZoomIt — annotate".into(),
+            origin: (monitor.x as f64, monitor.y as f64),
             backdrop: Some(backdrop),
             crosshair: true,
             ..Default::default()
