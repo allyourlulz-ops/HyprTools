@@ -372,6 +372,8 @@ fn gui() -> Result<()> {
 }
 
 fn report_issues(buffer: &gtk::TextBuffer, status: &gtk::Label) {
+    use gtk::prelude::*;
+
     let start = buffer.start_iter();
     let end = buffer.end_iter();
     let text = buffer.text(&start, &end, true).to_string();
