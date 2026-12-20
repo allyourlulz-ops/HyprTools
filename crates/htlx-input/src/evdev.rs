@@ -132,6 +132,7 @@ pub fn is_keyboard(path: &Path) -> bool {
 }
 
 /// A blocking reader for one device node.
+#[derive(Debug)]
 pub struct Reader {
     file: File,
     path: PathBuf,
