@@ -367,8 +367,8 @@ fn ensure_tag(buffer: &gtk::TextBuffer, name: &str, style: &str) {
         "bold" => tag.set_weight(700),
         "italic" => tag.set_style(gtk::pango::Style::Italic),
         "code" => {
-            tag.set_family("monospace");
-            tag.set_background("#1c1f26");
+            tag.set_family(Some("monospace"));
+            tag.set_background(Some("#1c1f26"));
         }
         "bullet" => {
             tag.set_left_margin(18);

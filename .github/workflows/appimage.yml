@@ -27,7 +27,7 @@ jobs:
           rustup default stable
 
       - name: Test the workspace
-        run: cargo test --workspace
+        run: cargo test --workspace --no-fail-fast
 
       - name: Build the AppImage
         run: ./packaging/build-appimage.sh

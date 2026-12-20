@@ -14,7 +14,7 @@ outdir=${OUTDIR:-"$root/target/appimage"}
 appdir="$outdir/AppDir"
 output=${OUT:-"$outdir/htlx-x86_64.AppImage"}
 
-cargo build --release --workspace
+cargo build --release --workspace --message-format=short
 
 rm -rf "$appdir"
 mkdir -p \
