@@ -616,7 +616,7 @@ fn file_locksmith(args: &Args) -> Result<()> {
 
 fn hosts_command(args: &Args) -> Result<()> {
     let action = match args.positional.first().map(String::as_str) {
-        None | Some("gui") if args.positional.is_empty() => hosts::Action::Gui,
+        None => hosts::Action::Gui,
         Some("show") => hosts::Action::Show,
         Some("validate") => hosts::Action::Validate,
         Some("add") => {
