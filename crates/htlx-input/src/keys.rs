@@ -83,6 +83,36 @@ pub static NAMES: &[(u16, &str)] = &[
     (BTN_MIDDLE, "BTN_MIDDLE"),
 ];
 
+/// Letter keys in QWERTY order, with their evdev codes.
+const LETTERS: &[(u16, char)] = &[
+    (KEY_A, 'A'),
+    (48, 'B'),
+    (46, 'C'),
+    (32, 'D'),
+    (18, 'E'),
+    (33, 'F'),
+    (34, 'G'),
+    (35, 'H'),
+    (23, 'I'),
+    (36, 'J'),
+    (37, 'K'),
+    (38, 'L'),
+    (50, 'M'),
+    (49, 'N'),
+    (24, 'O'),
+    (25, 'P'),
+    (KEY_Q, 'Q'),
+    (19, 'R'),
+    (31, 'S'),
+    (20, 'T'),
+    (22, 'U'),
+    (47, 'V'),
+    (17, 'W'),
+    (45, 'X'),
+    (21, 'Y'),
+    (KEY_Z, 'Z'),
+];
+
 pub fn code_name(code: u16) -> String {
     for (value, name) in NAMES {
         if *value == code {
@@ -93,9 +123,10 @@ pub fn code_name(code: u16) -> String {
     if (KEY_F1..=68).contains(&code) {
         return format!("KEY_F{}", code - KEY_F1 + 1);
     }
-    if (KEY_A..=KEY_Z).contains(&code) {
-        let letter = (b'a' + (code - KEY_A) as u8) as char;
-        return format!("KEY_{}", letter.to_ascii_uppercase());
+    for (value, letter) in LETTERS {
+        if *value == code {
+            return format!("KEY_{letter}");
+        }
     }
     format!("KEY_{code}")
 }
@@ -114,24 +145,35 @@ pub fn name_to_code(name: &str) -> Option<u16> {
             }
         }
     }
+    for (value, letter) in LETTERS {
+        if format!("KEY_{letter}") == upper {
+            return Some(*value);
+        }
+    }
     None
 }
 
 pub fn is_modifier(code: u16) -> bool {
     matches!(
         code,
-        KEY_LEFTCTRL | KEY_RIGHTCTRL | KEY_LEFTSHIFT | KEY_RIGHTSHIFT | KEY_LEFTALT | KEY_RIGHTALT
+        KEY_LEFTCTRL
+            | KEY_RIGHTCTRL
+            | KEY_LEFTSHIFT
+            | KEY_RIGHTSHIFT
+            | KEY_LEFTALT
+            | KEY_RIGHTALT
+            | KEY_LEFTMETA
+            | KEY_RIGHTMETA
     )
 }
 
 /// Key code for a lowercase ASCII letter, for injection.
 pub fn letter_code(letter: char) -> Option<u16> {
-    let lower = letter.to_ascii_lowercase();
-    if lower.is_ascii_lowercase() {
-        Some(KEY_A + (lower as u8 - b'a') as u16)
-    } else {
-        None
-    }
+    let upper = letter.to_ascii_uppercase();
+    LETTERS
+        .iter()
+        .find(|(_, candidate)| *candidate == upper)
+        .map(|(value, _)| *value)
 }
 
 /// Whether that letter needs Shift on a US layout. Only used for the
