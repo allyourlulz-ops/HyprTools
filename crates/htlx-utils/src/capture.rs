@@ -28,10 +28,22 @@ pub struct Capture {
 
 // The PNG is only needed while the overlay that shows it is open; without this
 // every colour pick, ruler and guide left a full-screen capture in the cache.
+// Only a file `capture_monitor` wrote is removed: a capture built any other way
+// (the tests point theirs at /dev/null, and CI runs as root) is left alone.
 impl Drop for Capture {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.path);
+        if is_own_capture_file(&self.path) {
+            let _ = std::fs::remove_file(&self.path);
+        }
     }
+}
+
+fn is_own_capture_file(path: &Path) -> bool {
+    let named_like_ours = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.starts_with("capture-") && name.ends_with(".png"));
+    named_like_ours && path.parent() == Some(paths::cache_dir().as_path())
 }
 
 impl Capture {
@@ -225,6 +237,24 @@ pub fn exists(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dropping_a_capture_only_removes_its_own_cache_file() {
+        assert!(!is_own_capture_file(Path::new("/dev/null")));
+        assert!(!is_own_capture_file(&paths::cache_dir().join("notes.txt")));
+        assert!(is_own_capture_file(&paths::cache_file("capture-20261220-120000.png")));
+        let outside = std::env::temp_dir().join(format!("capture-{}.png", std::process::id()));
+        std::fs::write(&outside, b"x").unwrap();
+        drop(Capture {
+            path: outside.clone(),
+            image: RgbaImage::new(1, 1),
+            monitor_name: "test".into(),
+            region: Rect::new(0.0, 0.0, 1.0, 1.0),
+            scale: 1.0,
+        });
+        assert!(outside.exists(), "a file outside the cache must survive");
+        let _ = std::fs::remove_file(outside);
+    }
 
     fn capture_from(image: RgbaImage, region: Rect, scale: f64) -> Capture {
         Capture {
