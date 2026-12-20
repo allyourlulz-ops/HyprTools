@@ -22,8 +22,12 @@ jobs:
         run: |
           pacman -Syu --noconfirm
           pacman -S --noconfirm --needed \
-            base-devel rust cargo git \
+            base-devel rustup git \
             gtk4 libadwaita pkgconf
+          # rustup rather than the rust package: the packaged toolchain shipped
+          # without /usr/bin/clippy-driver, which failed the Clippy step.
+          rustup default stable
+          rustup component add clippy
 
       - uses: actions/checkout@v4
 
