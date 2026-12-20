@@ -133,7 +133,7 @@ impl Config {
                         path.display()
                     );
                 } else {
-                    let mut cfg = Config::with_defaults();
+                    let cfg = Config::with_defaults();
                     if let Err(err) = cfg.save() {
                         eprintln!("htlx: could not write {}: {err}", path.display());
                     }
@@ -356,7 +356,7 @@ also_future = "kept"
         )
         .unwrap();
 
-        let mut cfg = Config::load_from(&path).unwrap();
+        let cfg = Config::load_from(&path).unwrap();
         assert_eq!(cfg.module("color-picker").str_or("format", "hex"), "hsl");
         cfg.save_to(&path).unwrap();
         let text = fs::read_to_string(&path).unwrap();

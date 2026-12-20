@@ -18,6 +18,7 @@ pub fn is_running() -> bool {
 
 /// A reusable connection. Cheap enough that the CLI makes a new one per run;
 /// the dashboard keeps one open for status polling.
+#[derive(Debug)]
 pub struct Client {
     stream: UnixStream,
     reader: BufReader<UnixStream>,
