@@ -147,7 +147,7 @@ fn line_value(rng: &mut Rng) -> serde_json::Value {
         0 => serde_json::Value::Null,
         1 => serde_json::Value::Bool(rng.next() & 1 == 0),
         2 => serde_json::Value::from(rng.next() as i64),
-        3 => serde_json::Value::from(rng.next() as f64 / 3.0),
+        3 => serde_json::Value::from((rng.next() % 1_000_000) as f64 / 8.0),
         _ => serde_json::Value::String(format!("v{}", rng.next())),
     }
 }

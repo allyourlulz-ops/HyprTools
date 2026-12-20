@@ -321,7 +321,7 @@ mod tests {
         assert!(Config::load_from(&path).is_err());
         Config::with_defaults().save_to(&path).unwrap();
         let cfg = Config::load_from(&path).unwrap();
-        assert_eq!(cfg.modules.len(), 21);
+        assert_eq!(cfg.modules.len(), crate::MODULES.len());
     }
 
     #[test]
