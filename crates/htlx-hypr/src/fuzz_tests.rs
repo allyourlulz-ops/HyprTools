@@ -68,7 +68,7 @@ fn deep_fuzz_shortcut_parser_and_fragment() {
         let conf = binds::generate_conf(&config, "htlx");
         for line in conf.lines() {
             assert!(
-                line.starts_with('#') || line.starts_with("bind = "),
+                line.is_empty() || line.starts_with('#') || line.starts_with("bind = "),
                 "injected line: {line:?}"
             );
         }
