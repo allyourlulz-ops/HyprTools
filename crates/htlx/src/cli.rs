@@ -36,6 +36,9 @@ impl Args {
             } else if let Some(body) = item.strip_prefix('-') {
                 if body.is_empty() {
                     args.positional.push(item.clone());
+                } else if body.starts_with(|c: char| c.is_ascii_digit()) {
+                    // A negative number, not a short flag.
+                    args.positional.push(item.clone());
                 } else if let Some((name, value)) = body.split_once('=') {
                     args.flags.push((name.to_string(), Some(value.to_string())));
                 } else {

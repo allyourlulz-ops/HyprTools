@@ -63,12 +63,12 @@ pub fn kind_of(path: &Path) -> Kind {
 /// Markdown rendered as styled spans: `(text, style)` where style is one of
 /// `h1`, `h2`, `h3`, `bold`, `italic`, `code`, `bullet`, `quote`, `link`.
 pub fn markdown_spans(source: &str) -> Vec<(String, &'static str)> {
-    use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
+    use pulldown_cmark::{Event, Options, Parser, Tag};
 
     let mut spans: Vec<(String, &'static str)> = Vec::new();
     let mut current = String::new();
     let mut style: &'static str = "body";
-    let mut list_depth = 0usize;
+    let mut outer_styles: Vec<&'static str> = Vec::new();
 
     let flush = |spans: &mut Vec<(String, &'static str)>, current: &mut String, style: &str| {
         if !current.is_empty() {
@@ -80,6 +80,7 @@ pub fn markdown_spans(source: &str) -> Vec<(String, &'static str)> {
         match event {
             Event::Start(tag) => {
                 flush(&mut spans, &mut current, style);
+                outer_styles.push(style);
                 style = match tag {
                     Tag::Heading { level, .. } => match level as u8 {
                         1 => "h1",
@@ -89,21 +90,16 @@ pub fn markdown_spans(source: &str) -> Vec<(String, &'static str)> {
                     Tag::Strong => "bold",
                     Tag::Emphasis => "italic",
                     Tag::CodeBlock(_) => "code",
-                    Tag::Item => {
-                        list_depth += 1;
-                        "bullet"
-                    }
+                    Tag::Item => "bullet",
                     Tag::BlockQuote(_) => "quote",
                     Tag::Link { .. } => "link",
-                    _ => "body",
+                    // Container tags keep the style they are inside.
+                    _ => style,
                 };
             }
-            Event::End(tag) => {
+            Event::End(_) => {
                 flush(&mut spans, &mut current, style);
-                if matches!(tag, TagEnd::Item) {
-                    list_depth = list_depth.saturating_sub(1);
-                }
-                style = if list_depth > 0 { "bullet" } else { "body" };
+                style = outer_styles.pop().unwrap_or("body");
             }
             Event::Text(text) => {
                 if style == "bullet" {

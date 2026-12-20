@@ -95,7 +95,7 @@ pub fn render(lines: &[Line]) -> String {
 /// Problems that would stop a resolver or hide a typo.
 pub fn validate(lines: &[Line]) -> Vec<Issue> {
     let mut issues = Vec::new();
-    let mut seen_names: HashMap<String, usize> = HashMap::new();
+    let mut seen_names: HashMap<String, (usize, String)> = HashMap::new();
 
     for (index, line) in lines.iter().enumerate() {
         let number = index + 1;
@@ -122,17 +122,32 @@ pub fn validate(lines: &[Line]) -> Vec<Issue> {
                 });
             }
             let key = name.to_ascii_lowercase();
-            if let Some(first) = seen_names.get(&key) {
-                issues.push(Issue {
-                    line: number,
-                    message: format!("`{name}` is already defined on line {first}"),
-                });
+            if let Some((first, first_ip)) = seen_names.get(&key) {
+                // `localhost` is customarily listed for both the IPv4 and the
+                // IPv6 loopback; any other repetition is a mistake.
+                if !families_differ(first_ip, &entry.ip) {
+                    issues.push(Issue {
+                        line: number,
+                        message: format!("`{name}` is already defined on line {first}"),
+                    });
+                }
             } else {
-                seen_names.insert(key, number);
+                seen_names.insert(key, (number, entry.ip.clone()));
             }
         }
     }
     issues
+}
+
+/// True when both addresses are valid and one is IPv4 and the other IPv6.
+fn families_differ(first: &str, second: &str) -> bool {
+    fn family(address: &str) -> Option<bool> {
+        match address.parse::<std::net::IpAddr>().ok()? {
+            std::net::IpAddr::V4(_) => Some(false),
+            std::net::IpAddr::V6(_) => Some(true),
+        }
+    }
+    matches!((family(first), family(second)), (Some(a), Some(b)) if a != b)
 }
 
 pub fn is_valid_address(address: &str) -> bool {
@@ -161,7 +176,6 @@ pub fn read() -> Result<String> {
 
 /// Write the file through pkexec, after backing it up.
 pub fn write(text: &str) -> Result<PathBuf> {
-    util::require_tool("pkexec", "polkit")?;
     let issues = validate(&parse(text));
     if !issues.is_empty() {
         let detail = issues
@@ -171,6 +185,7 @@ pub fn write(text: &str) -> Result<PathBuf> {
             .join("\n");
         bail!("refusing to write a hosts file with problems:\n{detail}");
     }
+    util::require_tool("pkexec", "polkit")?;
 
     let backup = PathBuf::from(format!(
         "{HOSTS_PATH}.htlx-backup-{}",
@@ -414,11 +429,12 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(entries.len(), 3);
+        assert_eq!(entries.len(), 4);
         assert_eq!(entries[0].names, vec!["localhost"]);
         assert_eq!(entries[1].names.len(), 2);
-        assert_eq!(entries[2].ip, "10.0.0.5");
-        assert_eq!(entries[2].comment.as_deref(), Some("# staging box"));
+        assert_eq!(entries[2].ip, "::1");
+        assert_eq!(entries[3].ip, "10.0.0.5");
+        assert_eq!(entries[3].comment.as_deref(), Some("# staging box"));
         assert!(lines.iter().any(|line| matches!(line, Line::Comment(_))));
     }
 
@@ -434,7 +450,7 @@ mod tests {
 
     #[test]
     fn validation_catches_the_usual_mistakes() {
-        let bad = parse("999.0.0.1 bogus\n10.0.0.1\nduplicate.name\n10.0.0.2 duplicate.name\n10.0.0.3 -oops\n");
+        let bad = parse("999.0.0.1 bogus\n10.0.0.1\n10.0.0.4 duplicate.name\n10.0.0.2 duplicate.name\n10.0.0.3 -oops\n");
         let issues = validate(&bad);
         let messages: Vec<String> = issues.iter().map(|issue| issue.message.clone()).collect();
         assert!(messages.iter().any(|m| m.contains("not an IPv4")), "{messages:?}");

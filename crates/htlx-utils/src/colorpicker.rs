@@ -387,6 +387,6 @@ mod tests {
     fn darkness_heuristic() {
         assert!(is_dark([0, 0, 0]));
         assert!(!is_dark([255, 255, 255]));
-        assert!(!is_dark([18, 52, 86]), "a navy panel takes white text");
+        assert!(is_dark([18, 52, 86]), "a navy panel takes white text");
     }
 }

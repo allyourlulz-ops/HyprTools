@@ -139,14 +139,29 @@ fn contains_tag(input: &str) -> bool {
 
 fn strip_tags(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
-    let mut inside = false;
-    for character in input.chars() {
-        match character {
-            '<' => inside = true,
-            '>' => inside = false,
-            _ if !inside => out.push(character),
-            _ => {}
+    let mut chars = input.chars().peekable();
+    while let Some(character) = chars.next() {
+        if character == '<'
+            && matches!(
+                chars.peek(),
+                Some(next) if next.is_ascii_alphabetic() || *next == '/' || *next == '!'
+            )
+        {
+            let mut tag = String::new();
+            let mut closed = false;
+            for inner in chars.by_ref() {
+                if inner == '>' {
+                    closed = true;
+                    break;
+                }
+                tag.push(inner);
+            }
+            if closed && is_block_tag(&tag) && !out.is_empty() && !out.ends_with('\n') {
+                out.push('\n');
+            }
+            continue;
         }
+        out.push(character);
     }
     // Collapse runs of blank lines left behind by removed blocks.
     let mut lines: Vec<&str> = out
@@ -158,6 +173,44 @@ fn strip_tags(input: &str) -> String {
         lines.push("");
     }
     lines.join("\n")
+}
+
+/// Tags that end a line of text when the markup is dropped.
+fn is_block_tag(tag: &str) -> bool {
+    let name: String = tag
+        .trim()
+        .trim_start_matches('/')
+        .chars()
+        .take_while(|character| character.is_ascii_alphanumeric())
+        .collect::<String>()
+        .to_ascii_lowercase();
+    matches!(
+        name.as_str(),
+        "p" | "div"
+            | "br"
+            | "li"
+            | "ul"
+            | "ol"
+            | "tr"
+            | "table"
+            | "blockquote"
+            | "pre"
+            | "hr"
+            | "section"
+            | "article"
+            | "header"
+            | "footer"
+            | "h1"
+            | "h2"
+            | "h3"
+            | "h4"
+            | "h5"
+            | "h6"
+            | "dt"
+            | "dd"
+            | "figure"
+            | "figcaption"
+    )
 }
 
 fn decode_entities(input: &str) -> String {

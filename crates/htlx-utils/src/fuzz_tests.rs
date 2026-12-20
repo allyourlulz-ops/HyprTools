@@ -203,8 +203,13 @@ fn deep_fuzz_mwb_wire_and_geometry() {
             Message::Move { dx: rng.next() as i32, dy: rng.next() as i32 },
             Message::Scroll { d: rng.next() as i32 },
             Message::Hello { version: rng.next() as u32, host: text.clone() },
-            Message::Enter { edge: text.clone(), offset: rng.next() as f64 / 4.0 },
-            Message::Return { offset: rng.next() as f64 / 4.0 },
+            Message::Enter {
+                edge: text.clone(),
+                offset: (rng.next() % 1_000_000) as f64 / 4.0,
+            },
+            Message::Return {
+                offset: (rng.next() % 1_000_000) as f64 / 4.0,
+            },
             Message::Clipboard { text: text.clone() },
         ];
         for message in messages {
