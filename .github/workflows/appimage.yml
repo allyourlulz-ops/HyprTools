@@ -30,7 +30,7 @@ jobs:
         run: cargo test --workspace --no-fail-fast
 
       - name: Build the AppImage
-        run: ./packaging/build-appimage.sh
+        run: sh ./packaging/build-appimage.sh
 
       - name: Smoke test the AppImage
         run: |

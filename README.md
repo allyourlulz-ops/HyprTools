@@ -43,7 +43,7 @@ Or with the PKGBUILD: `makepkg -si`.
 To build a portable AppImage instead:
 
 ```sh
-./packaging/build-appimage.sh
+sh ./packaging/build-appimage.sh
 ```
 
 The result is `target/appimage/htlx-x86_64.AppImage`. Run it with no arguments
