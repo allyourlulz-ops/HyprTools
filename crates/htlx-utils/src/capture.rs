@@ -16,6 +16,7 @@ use htlx_hypr::{Monitor, Rect};
 use crate::scene::Rgba as SceneColour;
 
 /// A captured monitor at its native resolution.
+#[derive(Debug)]
 pub struct Capture {
     pub path: PathBuf,
     pub image: RgbaImage,
