@@ -339,6 +339,8 @@ fn window(file: PathBuf, kind: Kind, dpi: u32) -> Result<()> {
 }
 
 fn ensure_tag(buffer: &gtk::TextBuffer, name: &str, style: &str) {
+    use gtk::prelude::*;
+
     let table = buffer.tag_table();
     if table.lookup(name).is_some() {
         return;
