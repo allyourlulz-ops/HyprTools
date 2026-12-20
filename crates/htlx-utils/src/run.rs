@@ -654,27 +654,30 @@ fn launcher(ctx: &Ctx, initial: String) -> Result<()> {
     let keys = gtk::EventControllerKey::new();
     keys.set_propagation_phase(gtk::PropagationPhase::Capture);
     {
-        let list = list.clone();
-        let results = results.clone();
-        let status = status.clone();
-        let window = window.clone();
+        let select_list = list.clone();
+        let results_for_run = results.clone();
+        let status_for_run = status.clone();
+        let window_for_run = window.clone();
         let chosen = chosen.clone();
         let ctx = ctx.clone();
         let run_selected = std::rc::Rc::new(move |explicit: Option<i32>| {
             let index = explicit
-                .or_else(|| list.selected_row().map(|row| row.index()))
+                .or_else(|| select_list.selected_row().map(|row| row.index()))
                 .unwrap_or(0);
-            let hit = results.borrow().get(index.max(0) as usize).cloned();
+            let hit = results_for_run
+                .borrow()
+                .get(index.max(0) as usize)
+                .cloned();
             let Some(hit) = hit else {
                 return;
             };
             match activate(&ctx, &hit) {
                 Ok(()) => {
                     chosen.set(true);
-                    window.close();
+                    window_for_run.close();
                 }
                 Err(err) => {
-                    status.set_text(&format!("Could not open {}: {err}", hit.title));
+                    status_for_run.set_text(&format!("Could not open {}: {err}", hit.title));
                 }
             }
         });
@@ -691,6 +694,7 @@ fn launcher(ctx: &Ctx, initial: String) -> Result<()> {
         let list = list.clone();
         let results = results.clone();
         let window = window.clone();
+        let run_selected = run_selected.clone();
         keys.connect_key_pressed(move |_, keyval, _code, _state| {
             let name = keyval.name().map(|n| n.to_string()).unwrap_or_default();
             match name.as_str() {
