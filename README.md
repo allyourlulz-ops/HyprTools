@@ -94,7 +94,7 @@ Then, from any window:
 ```
 Super+T              pin the focused window above everything
 Super+Shift+C        pick a colour from the screen
-Alt+Space            launcher: apps, windows, files, = 2+2, > command
+Super+R              launcher: apps, windows, files, = 2+2, > command
 Super+Shift+R        measure anything on screen, snapping to edges
 Super+/              every shortcut that works right now
 ```

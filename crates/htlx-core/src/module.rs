@@ -228,7 +228,7 @@ pub static MODULES: &[ModuleInfo] = &[
         "HTLX Run",
         "A launcher for applications, files, windows, calculator and shell commands.",
         "system-search-symbolic",
-        "ALT, SPACE",
+        "SUPER, R",
         "run",
         Maturity::Stable,
         &[],
