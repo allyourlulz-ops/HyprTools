@@ -16,8 +16,8 @@ Windows PowerToys relies on hooks that Linux does not have. Wayland forbids
 global keyboard grabs and gives no process the right to see another's input. So
 HTLX does not pretend otherwise:
 
-* **Shortcuts are Hyprland's, not ours.** `htlx binds install` writes
-  `~/.config/hypr/htlx.conf` and adds a `source` line to `hyprland.conf`. Hyprland
+* **Shortcuts are Hyprland's, not ours.** `htlx binds install` writes a
+  keybind fragment that Hyprland loads (see [Keybinds](#keybinds)). Hyprland
   then owns the keybinding, which means shortcuts keep working when nothing else
   of HTLX is running — and never fight another tool for a grab.
 * **Overlays are fullscreen toplevels, not layer-shell surfaces.** A fullscreen
@@ -98,6 +98,48 @@ Super+R              launcher: apps, windows, files, = 2+2, > command
 Super+Shift+R        measure anything on screen, snapping to edges
 Super+/              every shortcut that works right now
 ```
+
+## Keybinds
+
+`htlx binds install` picks the format the running Hyprland reads:
+
+* **Lua config (Hyprland 0.55+, Omarchy 4).** When `~/.config/hypr/hyprland.lua`
+  exists (`$XDG_CONFIG_HOME` is respected), HTLX writes
+  `~/.config/hypr/htlx.lua` with plain `hl.bind("SUPER + SHIFT + Z",
+  hl.dsp.exec_cmd("htlx fancy-zones"), { description = "htlx: fancy-zones" })`
+  calls, and appends one block to the end of `hyprland.lua`:
+
+  ```lua
+  -- >>> htlx >>>
+  -- HyprToys keybinds, managed by `htlx binds install` (`htlx binds remove` takes this out)
+  require("hypr.htlx")
+  -- <<< htlx <<<
+  ```
+
+  `require("hypr.htlx")` is used when `hyprland.lua` follows Omarchy's
+  `require("hypr.<name>")` convention; otherwise the block uses
+  `dofile(os.getenv("HOME") .. "/.config/hypr/htlx.lua")`. The first time the
+  block is added, the original is kept as `hyprland.lua.htlx-backup`.
+  Installing again only rewrites `htlx.lua`.
+
+  HTLX never unbinds anything. A shortcut that Hyprland already uses (read live
+  from `hyprctl binds -j`) is left out of `htlx.lua` with a warning, so Omarchy's
+  defaults keep working; change it in the dashboard, or run
+  `htlx binds install --force` to bind it anyway (both actions then fire).
+  After writing, HTLX runs `hyprctl reload` and prints `hyprctl configerrors`
+  if there are any. If another Lua file in `~/.config/hypr` already binds
+  `htlx` commands, install warns: remove those lines, or every shortcut fires
+  twice. A leftover `htlx.conf` from an older install is ignored by Hyprland's
+  Lua config and can be deleted.
+
+* **hyprlang (`hyprland.conf`, before 0.55).** HTLX writes
+  `~/.config/hypr/htlx.conf` and adds `source = ~/.config/hypr/htlx.conf` to
+  `hyprland.conf`.
+
+From the AppImage, the binds call the AppImage itself, so run
+`htlx binds install` again after moving or replacing it.
+`htlx binds remove` (or `uninstall`) takes out both the fragment and the line
+that loads it. Examples of both files are in `data/hypr/`.
 
 ## Backing up the configuration
 

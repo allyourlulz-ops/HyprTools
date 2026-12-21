@@ -171,7 +171,12 @@ fn status(args: &Args) -> Result<()> {
 
     println!("HTLX {}", env!("CARGO_PKG_VERSION"));
     println!("  configuration: {}", paths::config_file().display());
-    println!("  keybinds:      {}", paths::hypr_snippet().display());
+    let hypr_dir = paths::hypr_dir();
+    let keybind_file = match binds::detect_format(&hypr_dir, None) {
+        binds::ConfigFormat::Lua => binds::lua_snippet(&hypr_dir),
+        binds::ConfigFormat::Hyprlang => paths::hypr_snippet(),
+    };
+    println!("  keybinds:      {}", keybind_file.display());
     println!("  modules:       {enabled} of {} enabled", module::MODULES.len());
 
     match &daemon {
@@ -273,6 +278,12 @@ fn set_enabled(args: &Args, enabled: bool) -> Result<()> {
             if report.binds > 0 {
                 println!("{} keybind(s) active.", report.binds);
             }
+            if !report.skipped.is_empty() {
+                println!(
+                    "{} shortcut(s) skipped because Hyprland already uses them: run `htlx binds install` for details.",
+                    report.skipped.len()
+                );
+            }
         }
         Err(err) => println!("Keybinds were not updated: {err}"),
     }
@@ -318,28 +329,16 @@ fn binds_command(args: &Args) -> Result<()> {
     let config = Config::load();
     match args.positional.first().map(String::as_str) {
         None | Some("install") => {
-            let report = binds::install(&config)?;
-            println!("Wrote {} ({} bind(s)).", report.snippet.display(), report.binds);
-            if report.added_source {
-                println!(
-                    "Added `source = {}` to hyprland.conf.",
-                    report.snippet.display()
-                );
-                if let Some(backup) = &report.backup {
-                    println!("Previous file kept at {}.", backup.display());
-                }
-                println!("Log out and back in, or start a new Hyprland session, if the binds do not appear.");
-            }
-            if report.reloaded {
-                println!("Hyprland reloaded its configuration.");
-            } else {
-                println!("Run `hyprctl reload` to apply the binds now.");
-            }
+            let options = binds::InstallOptions {
+                force: args.has("force"),
+            };
+            let report = binds::install_with(&config, &options)?;
+            print_install_report(&report);
             Ok(())
         }
-        Some("remove") => {
+        Some("remove") | Some("uninstall") => {
             if binds::remove()? {
-                println!("Removed the HTLX keybind fragment and its `source` line.");
+                println!("Removed the HTLX keybind fragment and the line that loads it.");
             } else {
                 println!("Nothing to remove.");
             }
@@ -386,6 +385,69 @@ fn binds_command(args: &Args) -> Result<()> {
             std::process::exit(EXIT_DATA as i32);
         }
         Some(other) => bail!("unknown binds action `{other}`: use install, remove, check or conflicts"),
+    }
+}
+
+fn print_install_report(report: &binds::InstallReport) {
+    println!("Wrote {} ({} bind(s)).", report.snippet.display(), report.binds);
+    match report.format {
+        binds::ConfigFormat::Hyprlang => {
+            if report.added_source {
+                println!(
+                    "Added `source = {}` to hyprland.conf.",
+                    report.snippet.display()
+                );
+            }
+        }
+        binds::ConfigFormat::Lua => {
+            if report.added_source {
+                println!("Hooked htlx.lua into hyprland.lua (between the `-- >>> htlx >>>` markers).");
+            }
+            if !report.conflicts_checked {
+                println!("Could not read Hyprland's live binds, so shortcuts were not checked for conflicts.");
+            }
+            if !report.skipped.is_empty() {
+                println!(
+                    "Skipped {} shortcut(s) Hyprland already uses:",
+                    report.skipped.len()
+                );
+                for conflict in &report.skipped {
+                    println!(
+                        "  {}: {} is bound to {}",
+                        conflict.module, conflict.shortcut, conflict.existing
+                    );
+                }
+                println!("Change them in the dashboard, or run `htlx binds install --force` to bind them anyway.");
+            }
+            if let Some(conf) = &report.ignored_conf {
+                println!(
+                    "Note: {} is from an older install; Hyprland's Lua config ignores it (safe to delete).",
+                    conf.display()
+                );
+            }
+            for file in &report.duplicate_sources {
+                println!(
+                    "Warning: {} also binds htlx commands; remove those lines or every shortcut fires twice.",
+                    file.display()
+                );
+            }
+        }
+    }
+    if report.added_source {
+        if let Some(backup) = &report.backup {
+            println!("Previous file kept at {}.", backup.display());
+        }
+    }
+    if report.reloaded {
+        println!("Hyprland reloaded its configuration.");
+        if !report.config_errors.is_empty() {
+            println!("hyprctl configerrors:");
+            for error in &report.config_errors {
+                println!("  {error}");
+            }
+        }
+    } else {
+        println!("Run `hyprctl reload` to apply the binds now.");
     }
 }
 
@@ -1085,7 +1147,8 @@ fn print_usage() {
     println!("  htlx modules                  list every utility and its state");
     println!("  htlx shortcuts                list the configured shortcuts");
     println!("  htlx doctor [--json]          check the setup, with the fix for anything missing");
-    println!("  htlx binds install            write the Hyprland keybind fragment");
+    println!("  htlx binds install [--force]  write the Hyprland keybind fragment (htlx.lua on Lua configs)");
+    println!("  htlx binds remove             take the keybind fragment out again");
     println!("  htlx binds check              validate shortcuts and find collisions");
     println!("  htlx daemon start|stop|status|enable|disable  background service");
     println!();

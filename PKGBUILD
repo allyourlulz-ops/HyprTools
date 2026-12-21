@@ -63,6 +63,8 @@ package() {
 
     install -Dm644 data/hypr/htlx.conf.example \
         "$pkgdir/usr/share/doc/$pkgname/htlx.conf.example"
+    install -Dm644 data/hypr/htlx.lua.example \
+        "$pkgdir/usr/share/doc/$pkgname/htlx.lua.example"
 
     install -Dm755 data/integrations/nautilus-htlx-resize.sh \
         "$pkgdir/usr/share/$pkgname/nautilus-htlx-resize.sh"

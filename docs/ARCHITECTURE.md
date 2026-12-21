@@ -83,13 +83,28 @@ overrides the location for tests.
 
 ### Keybinds
 
-HTLX never grabs a key. `htlx binds install`:
+HTLX never grabs a key. `htlx binds install` first picks the configuration
+language: Lua when `~/.config/hypr/hyprland.lua` exists (Hyprland 0.55+,
+Omarchy 4, which no longer read `.conf` files), hyprlang otherwise.
+
+hyprlang:
 
 1. renders `~/.config/hypr/htlx.conf` from the enabled modules and their
    shortcuts (`bind = SUPER SHIFT, T, exec, htlx always-on-top`);
 2. appends `source = ~/.config/hypr/htlx.conf` to `hyprland.conf` **once**,
    after backing the file up;
 3. runs `hyprctl reload`.
+
+Lua:
+
+1. reads the live binds (`hyprctl binds -j`) and leaves out any shortcut
+   Hyprland already uses, unless `--force` (HTLX never `hl.unbind`s a default);
+2. renders `~/.config/hypr/htlx.lua` with
+   `hl.bind("SUPER + SHIFT + T", hl.dsp.exec_cmd("htlx always-on-top"), { description = "htlx: always-on-top" })`;
+3. appends a `-- >>> htlx >>>` … `-- <<< htlx <<<` block to the end of
+   `hyprland.lua` **once** (`require("hypr.htlx")` on Omarchy's module layout,
+   a `dofile` otherwise), after backing it up to `hyprland.lua.htlx-backup`;
+4. runs `hyprctl reload` and reports `hyprctl configerrors`.
 
 A shortcut is `MODS, KEY` with modifiers from Hyprland's own vocabulary
 (`SUPER`, `SHIFT`, `CTRL`, `ALT`, `MOD2`…). Key names are normalised to xkb

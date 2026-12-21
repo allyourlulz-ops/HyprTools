@@ -84,7 +84,7 @@ pub fn checks(config: &Config) -> Vec<Check> {
         daemon_check(ipc::is_running()),
         input_group_check(lists_group(&current_groups(), "input")),
         uinput_check(Path::new("/dev/uinput").exists()),
-        keybind_check(&paths::hypr_snippet()),
+        keybind_check(&keybind_fragment()),
     ];
     checks.extend(tool_checks(config));
     checks
@@ -130,6 +130,15 @@ fn uinput_check(present: bool) -> Check {
             "/dev/uinput",
             "missing — run `sudo modprobe uinput` (add uinput to /etc/modules-load.d/ to keep it after a reboot)",
         )
+    }
+}
+
+/// `htlx.lua` on a Lua config (Hyprland 0.55+), `htlx.conf` otherwise.
+fn keybind_fragment() -> std::path::PathBuf {
+    let dir = paths::hypr_dir();
+    match htlx_hypr::binds::detect_format(&dir, None) {
+        htlx_hypr::binds::ConfigFormat::Lua => htlx_hypr::binds::lua_snippet(&dir),
+        htlx_hypr::binds::ConfigFormat::Hyprlang => paths::hypr_snippet(),
     }
 }
 

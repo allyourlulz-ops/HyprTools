@@ -33,6 +33,7 @@ install -m644 packaging/htlx.desktop "$appdir/usr/share/applications/htlx.deskto
 install -m644 data/applications/htlx-settings.desktop "$appdir/usr/share/applications/htlx-settings.desktop"
 install -m644 data/applications/htlx-resize.desktop "$appdir/usr/share/applications/htlx-resize.desktop"
 install -m644 data/hypr/htlx.conf.example "$appdir/usr/share/hypr/htlx.conf.example"
+install -m644 data/hypr/htlx.lua.example "$appdir/usr/share/hypr/htlx.lua.example"
 install -m644 data/systemd/htlxd.service "$appdir/usr/share/systemd/user/htlxd.service"
 install -m755 data/integrations/nautilus-htlx-resize.sh data/integrations/yazi-htlx-preview.sh "$appdir/usr/share/htlx/integrations/"
 install -m644 data/integrations/waybar-htlx-status.jsonc "$appdir/usr/share/htlx/integrations/"

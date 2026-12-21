@@ -4,6 +4,9 @@
 # shortcuts in the dashboard (htlx-settings) and run `htlx binds install` again,
 # or run `htlx enable <module>` / `htlx disable <module>`.
 #
+# For hyprlang configs (Hyprland before 0.55). On a Lua config
+# (hyprland.lua, Hyprland 0.55+ / Omarchy 4) see htlx.lua.example instead.
+#
 # Hyprland sources it from hyprland.conf with:
 #     source = ~/.config/hypr/htlx.conf
 #
