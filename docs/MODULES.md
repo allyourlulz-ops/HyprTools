@@ -264,8 +264,32 @@ Options: `backend` (`keyd` or `hyprland`), `remap`, a list of tables:
 
 * `keyd` — writes `/etc/keyd/htlx.conf` and reloads keyd. True remapping, every
   application, including the TTY. Needs root once.
-* `hyprland` — writes `~/.config/hypr/htlx-remaps.conf` with binds that type the
-  target key through `wtype`. No root, compositor-only.
+* `hyprland` — binds each `from` key (and `SHIFT` + it) to `wtype`, which
+  types the target key. No root, compositor-only. Key names are keyd's
+  (`capslock`, `esc`, `rightalt`) and are translated to the xkb keysyms
+  Hyprland and `wtype` read (`Caps_Lock`, `Escape`, `Alt_R`).
+  * **Lua config (Hyprland 0.55+, Omarchy 4)** — when
+    `~/.config/hypr/hyprland.lua` exists, `apply` writes
+    `~/.config/hypr/htlx-remaps.lua` with plain calls such as
+    `hl.bind("Caps_Lock", hl.dsp.exec_cmd("wtype -k Escape"), { description = "remap: capslock -> esc" })`
+    and appends its own block to the end of `hyprland.lua` once, next to the
+    keybinds block from `htlx binds install`:
+
+    ```lua
+    -- >>> htlx-remaps >>>
+    -- HyprToys keyboard remaps, managed by `htlx keyboard-manager apply`
+    require("hypr.htlx-remaps")
+    -- <<< htlx-remaps <<<
+    ```
+
+    (`dofile(...)` instead of `require` outside Omarchy's module layout; the
+    first change keeps `hyprland.lua.htlx-backup`.) Applying again only
+    rewrites `htlx-remaps.lua`. A leftover `htlx-remaps.conf`, which a Lua
+    config never reads, is deleted. Then `hyprctl reload` runs and any
+    `hyprctl configerrors` are printed.
+  * **hyprlang (`hyprland.conf`, before 0.55)** — writes
+    `~/.config/hypr/htlx-remaps.conf` (`bind = , Caps_Lock, exec, wtype -k Escape`);
+    add `source = ~/.config/hypr/htlx-remaps.conf` to `hyprland.conf` once.
 
 `listen` prints the key codes you press, to build a mapping without guessing.
 

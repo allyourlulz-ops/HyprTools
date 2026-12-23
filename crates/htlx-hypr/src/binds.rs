@@ -28,7 +28,8 @@ pub const MOD3: u32 = 32;
 pub const SUPER: u32 = 64;
 pub const MOD5: u32 = 128;
 
-pub const MARKER: &str = "# HTLX keybinds (managed by `htlx binds install`) — edit with the dashboard";
+pub const MARKER: &str =
+    "# HTLX keybinds (managed by `htlx binds install`) — edit with the dashboard";
 
 /// A shortcut in Hyprland notation, parsed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -162,10 +163,9 @@ pub fn parse_shortcut(text: &str) -> Option<Binding> {
         return None;
     }
     // A key is a single keysym, never whitespace or another bind line.
-    if key
-        .chars()
-        .any(|character| character.is_control() || character.is_whitespace() || matches!(character, ',' | '='))
-    {
+    if key.chars().any(|character| {
+        character.is_control() || character.is_whitespace() || matches!(character, ',' | '=')
+    }) {
         return None;
     }
     let mut mods = Vec::new();
@@ -216,7 +216,10 @@ impl HyprBind {
         if self.submap.is_empty() {
             format!("{shortcut} → {} {}", self.dispatcher, self.arg)
         } else {
-            format!("{shortcut} [{}] → {} {}", self.submap, self.dispatcher, self.arg)
+            format!(
+                "{shortcut} [{}] → {} {}",
+                self.submap, self.dispatcher, self.arg
+            )
         }
     }
 
@@ -243,7 +246,8 @@ pub fn check(cfg: &Config) -> Vec<CheckIssue> {
             None => issues.push(CheckIssue {
                 module: module.id.to_string(),
                 shortcut: shortcut.clone(),
-                problem: "not a shortcut: expected `MODS, KEY`, for example `SUPER SHIFT, T`".into(),
+                problem: "not a shortcut: expected `MODS, KEY`, for example `SUPER SHIFT, T`"
+                    .into(),
             }),
             Some(binding) => {
                 let mask = binding.mask();
@@ -404,11 +408,12 @@ pub fn lua_string(text: &str) -> String {
 
 /// `hl.dsp.exec_cmd` runs its argument through `sh -c`, so a binary path
 /// with spaces or shell characters is single-quoted.
-fn shell_word(text: &str) -> String {
+pub fn shell_word(text: &str) -> String {
     let safe = !text.is_empty()
-        && text
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '.' | '_' | '-' | '+' | ':' | '@' | '%' | ','));
+        && text.chars().all(|c| {
+            c.is_ascii_alphanumeric()
+                || matches!(c, '/' | '.' | '_' | '-' | '+' | ':' | '@' | '%' | ',')
+        });
     if safe {
         text.to_string()
     } else {
@@ -506,18 +511,31 @@ pub const LUA_END: &str = "-- <<< htlx <<<";
 /// convention, so do we. Anything else gets a `dofile` with the full path,
 /// which needs no `package.path` setup.
 pub fn lua_hook_line(main_text: &str, dir: &Path, home: Option<&Path>) -> String {
+    lua_hook_line_for(main_text, dir, home, "htlx")
+}
+
+/// [`lua_hook_line`] for any generated module `<module>.lua` in `dir`.
+pub fn lua_hook_line_for(main_text: &str, dir: &Path, home: Option<&Path>, module: &str) -> String {
     let default_dir = home.map(|h| h.join(".config").join("hypr"));
     let in_default = default_dir.as_deref() == Some(dir);
     let uses_hypr_modules = main_text.lines().any(|line| {
         let code = line.split("--").next().unwrap_or("");
-        code.contains("require(\"hypr.") || code.contains("require('hypr.") || code.contains("require \"hypr.")
+        code.contains("require(\"hypr.")
+            || code.contains("require('hypr.")
+            || code.contains("require \"hypr.")
     });
     if in_default && uses_hypr_modules {
-        "require(\"hypr.htlx\")".to_string()
+        format!("require({})", lua_string(&format!("hypr.{module}")))
     } else if in_default {
-        "dofile(os.getenv(\"HOME\") .. \"/.config/hypr/htlx.lua\")".to_string()
+        format!(
+            "dofile(os.getenv(\"HOME\") .. {})",
+            lua_string(&format!("/.config/hypr/{module}.lua"))
+        )
     } else {
-        format!("dofile({})", lua_string(&lua_snippet(dir).display().to_string()))
+        format!(
+            "dofile({})",
+            lua_string(&dir.join(format!("{module}.lua")).display().to_string())
+        )
     }
 }
 
@@ -527,15 +545,19 @@ fn lua_block(hook: &str) -> String {
     )
 }
 
-/// Find our marker block as a byte range covering whole lines.
-fn find_lua_block(text: &str) -> Result<Option<(usize, usize)>> {
+/// Find a `begin` … `end` marker block as a byte range covering whole lines.
+fn find_marked_block(
+    text: &str,
+    begin_marker: &str,
+    end_marker: &str,
+) -> Result<Option<(usize, usize)>> {
     let mut offset = 0;
     let mut begin = None;
     for line in text.split_inclusive('\n') {
         let trimmed = line.trim();
-        if trimmed == LUA_BEGIN && begin.is_none() {
+        if trimmed == begin_marker && begin.is_none() {
             begin = Some(offset);
-        } else if trimmed == LUA_END {
+        } else if trimmed == end_marker {
             if let Some(start) = begin {
                 return Ok(Some((start, offset + line.len())));
             }
@@ -543,7 +565,7 @@ fn find_lua_block(text: &str) -> Result<Option<(usize, usize)>> {
         offset += line.len();
     }
     if begin.is_some() {
-        bail!("hyprland.lua has `{LUA_BEGIN}` without `{LUA_END}`: fix or delete that block by hand");
+        bail!("hyprland.lua has `{begin_marker}` without `{end_marker}`: fix or delete that block by hand");
     }
     Ok(None)
 }
@@ -551,15 +573,26 @@ fn find_lua_block(text: &str) -> Result<Option<(usize, usize)>> {
 /// Put the block that loads `htlx.lua` at the end of `hyprland.lua`, or
 /// refresh it in place. `None` means the text already has exactly this block.
 pub fn upsert_lua_block(text: &str, hook: &str) -> Result<Option<String>> {
-    let block = lua_block(hook);
-    match find_lua_block(text)? {
+    upsert_marked_block(text, LUA_BEGIN, LUA_END, &lua_block(hook))
+}
+
+/// Put `block` (which starts with `begin_marker` and ends with `end_marker`)
+/// at the end of `text`, or refresh the existing one in place. `None` means
+/// the text already has exactly this block.
+pub fn upsert_marked_block(
+    text: &str,
+    begin_marker: &str,
+    end_marker: &str,
+    block: &str,
+) -> Result<Option<String>> {
+    match find_marked_block(text, begin_marker, end_marker)? {
         Some((start, end)) => {
             if text[start..end].trim_end() == block.trim_end() {
                 return Ok(None);
             }
             let mut updated = String::with_capacity(text.len());
             updated.push_str(&text[..start]);
-            updated.push_str(&block);
+            updated.push_str(block);
             updated.push_str(&text[end..]);
             Ok(Some(updated))
         }
@@ -571,7 +604,7 @@ pub fn upsert_lua_block(text: &str, hook: &str) -> Result<Option<String>> {
             if !updated.is_empty() && !updated.ends_with("\n\n") {
                 updated.push('\n');
             }
-            updated.push_str(&block);
+            updated.push_str(block);
             Ok(Some(updated))
         }
     }
@@ -579,13 +612,25 @@ pub fn upsert_lua_block(text: &str, hook: &str) -> Result<Option<String>> {
 
 /// Take our block out of `hyprland.lua`. `None` means there was none.
 pub fn remove_lua_block(text: &str) -> Result<Option<String>> {
-    let Some((start, end)) = find_lua_block(text)? else {
+    remove_marked_block(text, LUA_BEGIN, LUA_END)
+}
+
+/// Take a `begin` … `end` marker block out of `text`. `None` means there was none.
+pub fn remove_marked_block(
+    text: &str,
+    begin_marker: &str,
+    end_marker: &str,
+) -> Result<Option<String>> {
+    let Some((start, end)) = find_marked_block(text, begin_marker, end_marker)? else {
         return Ok(None);
     };
     let mut head = text[..start].to_string();
     let tail = &text[end..];
-    // Drop the blank line `upsert_lua_block` put in front of the block.
-    if tail.is_empty() && head.ends_with("\n\n") {
+    // Drop the blank line `upsert_marked_block` put in front of the block,
+    // unless the text after it starts a paragraph of its own.
+    if head.ends_with("\n\n")
+        && (tail.is_empty() || tail.starts_with('\n') || tail.starts_with("-- >>> "))
+    {
         head.pop();
     }
     head.push_str(tail);
@@ -600,10 +645,15 @@ pub fn other_htlx_bind_files(dir: &Path) -> Vec<PathBuf> {
         return found;
     };
     let ours = lua_snippet(dir);
+    // Keyboard Manager's remaps run `wtype`, not htlx; never a duplicate.
+    let remaps = dir.join("htlx-remaps.lua");
     let mut paths: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
     paths.sort();
     for path in paths {
-        if path == ours || path.extension().and_then(|e| e.to_str()) != Some("lua") {
+        if path == ours
+            || path == remaps
+            || path.extension().and_then(|e| e.to_str()) != Some("lua")
+        {
             continue;
         }
         let Ok(text) = fs::read_to_string(&path) else {
@@ -652,11 +702,12 @@ pub struct InstallReport {
     pub config_errors: Vec<String>,
 }
 
-fn write_atomic(path: &Path, contents: &str) -> Result<()> {
+pub fn write_atomic(path: &Path, contents: &str) -> Result<()> {
     // Write through a symlink (dotfile managers) instead of replacing it.
     let target = match fs::symlink_metadata(path) {
-        Ok(meta) if meta.file_type().is_symlink() => fs::canonicalize(path)
-            .with_context(|| format!("resolving {}", path.display()))?,
+        Ok(meta) if meta.file_type().is_symlink() => {
+            fs::canonicalize(path).with_context(|| format!("resolving {}", path.display()))?
+        }
         _ => path.to_path_buf(),
     };
     if let Some(parent) = target.parent() {
@@ -751,16 +802,14 @@ fn install_conf_in(dir: &Path, cfg: &Config, bin: &str) -> Result<InstallReport>
     let mut backup = None;
 
     if main.exists() {
-        let existing = fs::read_to_string(&main)
-            .with_context(|| format!("reading {}", main.display()))?;
+        let existing =
+            fs::read_to_string(&main).with_context(|| format!("reading {}", main.display()))?;
         let already = existing
             .lines()
             .any(|line| line.trim_start().starts_with("source") && line.contains("htlx.conf"));
         if !already {
-            let backup_path = main.with_file_name(format!(
-                "hyprland.conf.htlx-backup-{}",
-                util::timestamp()
-            ));
+            let backup_path =
+                main.with_file_name(format!("hyprland.conf.htlx-backup-{}", util::timestamp()));
             fs::copy(&main, &backup_path)
                 .with_context(|| format!("backing up {}", main.display()))?;
             let mut updated = existing;
@@ -807,15 +856,18 @@ pub fn install_lua_in(
     let skipped = live.map(|binds| conflicts(cfg, binds)).unwrap_or_default();
     let snippet = lua_snippet(dir);
     let lua = generate_lua(cfg, bin, &skipped);
-    let binds = lua.lines().filter(|line| line.starts_with("hl.bind(")).count();
+    let binds = lua
+        .lines()
+        .filter(|line| line.starts_with("hl.bind("))
+        .count();
     write_atomic(&snippet, &lua)?;
 
     let main = lua_main(dir);
     let mut added_source = false;
     let mut backup = None;
     if main.exists() {
-        let existing = fs::read_to_string(&main)
-            .with_context(|| format!("reading {}", main.display()))?;
+        let existing =
+            fs::read_to_string(&main).with_context(|| format!("reading {}", main.display()))?;
         let hook = lua_hook_line(&existing, dir, home);
         if let Some(updated) = upsert_lua_block(&existing, &hook)? {
             let backup_path = main.with_file_name("hyprland.lua.htlx-backup");
@@ -862,8 +914,7 @@ pub fn remove_in(dir: &Path) -> Result<bool> {
     let mut changed = false;
     for snippet in [dir.join("htlx.conf"), lua_snippet(dir)] {
         if snippet.exists() {
-            fs::remove_file(&snippet)
-                .with_context(|| format!("removing {}", snippet.display()))?;
+            fs::remove_file(&snippet).with_context(|| format!("removing {}", snippet.display()))?;
             changed = true;
         }
     }
@@ -875,8 +926,8 @@ pub fn remove_in(dir: &Path) -> Result<bool> {
         let mut touched = false;
         for line in existing.lines() {
             let trimmed = line.trim_start();
-            let is_ours = trimmed == MARKER
-                || (trimmed.starts_with("source") && line.contains("htlx.conf"));
+            let is_ours =
+                trimmed == MARKER || (trimmed.starts_with("source") && line.contains("htlx.conf"));
             if is_ours {
                 touched = true;
             } else {
@@ -943,7 +994,10 @@ mod tests {
         assert!(parse_shortcut("SUPER, T U").is_none());
         assert!(parse_shortcut("SUPER, T,X").is_none());
         assert!(parse_shortcut("SUPER, T=evil").is_none());
-        assert!(parse_shortcut("SUPER, T\t").is_some(), "trailing whitespace is trimmed");
+        assert!(
+            parse_shortcut("SUPER, T\t").is_some(),
+            "trailing whitespace is trimmed"
+        );
     }
 
     #[test]
@@ -963,7 +1017,10 @@ mod tests {
         let mut cfg = Config::with_defaults();
         cfg.set_enabled("awake", false);
         let conf = generate_conf(&cfg, "htlx");
-        assert!(conf.contains("bind = SUPER, T, exec, htlx always-on-top"), "{conf}");
+        assert!(
+            conf.contains("bind = SUPER, T, exec, htlx always-on-top"),
+            "{conf}"
+        );
         assert!(!conf.contains("htlx awake"), "{conf}");
         assert!(!conf.contains("skipped"), "{conf}");
     }
@@ -985,7 +1042,10 @@ mod tests {
         let mut cfg = Config::with_defaults();
         cfg.set_shortcut("awake", "SUPER, T");
         let issues = check(&cfg);
-        assert!(issues.iter().any(|i| i.problem.contains("always-on-top")), "{issues:?}");
+        assert!(
+            issues.iter().any(|i| i.problem.contains("always-on-top")),
+            "{issues:?}"
+        );
     }
 
     #[test]
@@ -1036,7 +1096,10 @@ mod tests {
         assert!(first.snippet.exists());
 
         let second = install(&cfg).unwrap();
-        assert!(!second.added_source, "second install must not re-add the source line");
+        assert!(
+            !second.added_source,
+            "second install must not re-add the source line"
+        );
 
         let text = std::fs::read_to_string(dir.join("hyprland.conf")).unwrap();
         assert_eq!(text.matches("htlx.conf").count(), 1, "{text}");
@@ -1076,9 +1139,15 @@ mod tests {
     fn format_detection_prefers_lua() {
         assert_eq!(format_for(true, true, Some((0, 50))), ConfigFormat::Lua);
         assert_eq!(format_for(true, false, None), ConfigFormat::Lua);
-        assert_eq!(format_for(false, true, Some((0, 57))), ConfigFormat::Hyprlang);
+        assert_eq!(
+            format_for(false, true, Some((0, 57))),
+            ConfigFormat::Hyprlang
+        );
         assert_eq!(format_for(false, false, Some((0, 55))), ConfigFormat::Lua);
-        assert_eq!(format_for(false, false, Some((0, 54))), ConfigFormat::Hyprlang);
+        assert_eq!(
+            format_for(false, false, Some((0, 54))),
+            ConfigFormat::Hyprlang
+        );
         assert_eq!(format_for(false, false, Some((1, 0))), ConfigFormat::Lua);
         assert_eq!(format_for(false, false, None), ConfigFormat::Hyprlang);
 
@@ -1107,7 +1176,10 @@ mod tests {
         assert_eq!(lua_string("plain"), "\"plain\"");
         assert_eq!(lua_string("a\"b\\c\nd"), "\"a\\\"b\\\\c\\nd\"");
         assert_eq!(shell_word("/opt/htlx/htlx"), "/opt/htlx/htlx");
-        assert_eq!(shell_word("/home/u/My Apps/htlx.AppImage"), "'/home/u/My Apps/htlx.AppImage'");
+        assert_eq!(
+            shell_word("/home/u/My Apps/htlx.AppImage"),
+            "'/home/u/My Apps/htlx.AppImage'"
+        );
         assert_eq!(shell_word("/tmp/it's"), "'/tmp/it'\\''s'");
     }
 
@@ -1128,7 +1200,10 @@ mod tests {
         assert!(!lua.contains("bind = "), "{lua}");
         // Every non-comment line is a bind call.
         for line in lua.lines() {
-            assert!(line.is_empty() || line.starts_with("--") || line.starts_with("hl.bind("), "{line}");
+            assert!(
+                line.is_empty() || line.starts_with("--") || line.starts_with("hl.bind("),
+                "{line}"
+            );
         }
     }
 
@@ -1143,9 +1218,16 @@ mod tests {
         }];
         let lua = generate_lua(&cfg, "htlx", &skipped);
         assert!(lua.contains("-- skipped awake"), "{lua}");
-        assert!(lua.contains("-- skipped run: SUPER + R is already bound"), "{lua}");
+        assert!(
+            lua.contains("-- skipped run: SUPER + R is already bound"),
+            "{lua}"
+        );
         assert!(!lua.contains("hl.bind(\"SUPER + R\""), "{lua}");
-        assert!(!lua.lines().any(|l| l.starts_with("hl.bind(") && l.contains("garbage")), "{lua}");
+        assert!(
+            !lua.lines()
+                .any(|l| l.starts_with("hl.bind(") && l.contains("garbage")),
+            "{lua}"
+        );
     }
 
     #[test]
@@ -1172,9 +1254,18 @@ mod tests {
         let found = conflicts(&cfg, &live);
         let modules: Vec<&str> = found.iter().map(|c| c.module.as_str()).collect();
         assert!(modules.contains(&"run"), "{found:?}");
-        assert!(modules.contains(&"color-picker"), "lower-case `c` still matches C: {found:?}");
-        assert!(!modules.contains(&"shortcut-guide"), "our own bind is not a conflict: {found:?}");
-        assert!(!modules.contains(&"fancy-zones"), "submap binds are not conflicts: {found:?}");
+        assert!(
+            modules.contains(&"color-picker"),
+            "lower-case `c` still matches C: {found:?}"
+        );
+        assert!(
+            !modules.contains(&"shortcut-guide"),
+            "our own bind is not a conflict: {found:?}"
+        );
+        assert!(
+            !modules.contains(&"fancy-zones"),
+            "submap binds are not conflicts: {found:?}"
+        );
         assert_eq!(found.len(), 2, "{found:?}");
     }
 
@@ -1186,20 +1277,33 @@ mod tests {
             parse_config_errors("[\"htlx.lua:3: bad bind\", \"\"]"),
             vec!["htlx.lua:3: bad bind".to_string()]
         );
-        assert_eq!(parse_config_errors("plain text error\n\n"), vec!["plain text error".to_string()]);
+        assert_eq!(
+            parse_config_errors("plain text error\n\n"),
+            vec!["plain text error".to_string()]
+        );
     }
 
     #[test]
     fn hook_line_follows_the_config_convention() {
         let home = Path::new("/home/u");
         let default_dir = Path::new("/home/u/.config/hypr");
-        assert_eq!(lua_hook_line(OMARCHY_LUA, default_dir, Some(home)), "require(\"hypr.htlx\")");
         assert_eq!(
-            lua_hook_line("hl.bind(\"SUPER + Q\", hl.dsp.exec_cmd(\"kitty\"))\n", default_dir, Some(home)),
+            lua_hook_line(OMARCHY_LUA, default_dir, Some(home)),
+            "require(\"hypr.htlx\")"
+        );
+        assert_eq!(
+            lua_hook_line(
+                "hl.bind(\"SUPER + Q\", hl.dsp.exec_cmd(\"kitty\"))\n",
+                default_dir,
+                Some(home)
+            ),
             "dofile(os.getenv(\"HOME\") .. \"/.config/hypr/htlx.lua\")"
         );
         // A commented-out require does not count.
-        assert!(lua_hook_line("-- require(\"hypr.bindings\")\n", default_dir, Some(home)).starts_with("dofile("));
+        assert!(
+            lua_hook_line("-- require(\"hypr.bindings\")\n", default_dir, Some(home))
+                .starts_with("dofile(")
+        );
         // XDG_CONFIG_HOME elsewhere: Omarchy's ~/.config root would not find it.
         assert_eq!(
             lua_hook_line(OMARCHY_LUA, Path::new("/srv/cfg/hypr"), Some(home)),
@@ -1212,11 +1316,17 @@ mod tests {
         let hook = "require(\"hypr.htlx\")";
         let first = upsert_lua_block(OMARCHY_LUA, hook).unwrap().unwrap();
         assert!(first.starts_with(OMARCHY_LUA));
-        assert!(first.trim_end().ends_with(LUA_END), "block goes last: {first}");
+        assert!(
+            first.trim_end().ends_with(LUA_END),
+            "block goes last: {first}"
+        );
         assert_eq!(first.matches(LUA_BEGIN).count(), 1);
         assert_eq!(first.matches(hook).count(), 1);
 
-        assert!(upsert_lua_block(&first, hook).unwrap().is_none(), "second insert is a no-op");
+        assert!(
+            upsert_lua_block(&first, hook).unwrap().is_none(),
+            "second insert is a no-op"
+        );
 
         // A different hook replaces the block in place rather than adding one.
         let other = "dofile(\"/x/htlx.lua\")";
@@ -1227,7 +1337,10 @@ mod tests {
         // User lines after the block survive a refresh.
         let with_tail = format!("{first}require(\"hypr.extra\")\n");
         let refreshed = upsert_lua_block(&with_tail, other).unwrap().unwrap();
-        assert!(refreshed.ends_with("require(\"hypr.extra\")\n"), "{refreshed}");
+        assert!(
+            refreshed.ends_with("require(\"hypr.extra\")\n"),
+            "{refreshed}"
+        );
 
         let removed = remove_lua_block(&first).unwrap().unwrap();
         assert_eq!(removed, OMARCHY_LUA, "removal restores the original text");
@@ -1236,7 +1349,10 @@ mod tests {
         // No trailing newline in the original.
         let bare = "require(\"hypr.bindings\")";
         let added = upsert_lua_block(bare, hook).unwrap().unwrap();
-        assert!(added.starts_with("require(\"hypr.bindings\")\n\n-- >>> htlx >>>"), "{added}");
+        assert!(
+            added.starts_with("require(\"hypr.bindings\")\n\n-- >>> htlx >>>"),
+            "{added}"
+        );
 
         // An unterminated block is refused rather than guessed at.
         let broken = format!("{OMARCHY_LUA}{LUA_BEGIN}\n{hook}\n");
@@ -1249,8 +1365,12 @@ mod tests {
         assert!(lua_text_binds_htlx(
             "-- >>> HTLX (HyprToys) binds >>>\nhl.bind(\"SUPER + R\", hl.dsp.exec_cmd(\"/home/u/htlx-x86_64.AppImage run\"))\n"
         ));
-        assert!(lua_text_binds_htlx("o.bind(\"SUPER + T\", \"Pin\", \"htlx always-on-top\")\n"));
-        assert!(!lua_text_binds_htlx("-- hl.bind(\"SUPER + R\", hl.dsp.exec_cmd(\"htlx run\"))\n"));
+        assert!(lua_text_binds_htlx(
+            "o.bind(\"SUPER + T\", \"Pin\", \"htlx always-on-top\")\n"
+        ));
+        assert!(!lua_text_binds_htlx(
+            "-- hl.bind(\"SUPER + R\", hl.dsp.exec_cmd(\"htlx run\"))\n"
+        ));
         assert!(!lua_text_binds_htlx("require(\"hypr.htlx\")\n"));
     }
 
@@ -1260,7 +1380,11 @@ mod tests {
         let dir = home.join(".config").join("hypr");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("hyprland.lua"), OMARCHY_LUA).unwrap();
-        std::fs::write(dir.join("htlx.conf"), "bind = SUPER, T, exec, htlx always-on-top\n").unwrap();
+        std::fs::write(
+            dir.join("htlx.conf"),
+            "bind = SUPER, T, exec, htlx always-on-top\n",
+        )
+        .unwrap();
         std::fs::write(
             dir.join("bindings.lua"),
             "-- >>> HTLX (HyprToys) binds >>>\nhl.bind(\"SUPER + T\", hl.dsp.exec_cmd(\"/a/htlx-x86_64.AppImage always-on-top\"))\n",
@@ -1270,12 +1394,26 @@ mod tests {
         let mut cfg = Config::with_defaults();
         cfg.set_shortcut("run", "SUPER, R");
         let live = parse_binds_json(SAMPLE_BINDS_JSON);
-        let report = install_lua_in(&dir, &cfg, "/a/htlx-x86_64.AppImage", Some(&live), Some(&home)).unwrap();
+        let report = install_lua_in(
+            &dir,
+            &cfg,
+            "/a/htlx-x86_64.AppImage",
+            Some(&live),
+            Some(&home),
+        )
+        .unwrap();
         assert_eq!(report.format, ConfigFormat::Lua);
         assert!(report.added_source);
         assert!(report.conflicts_checked);
-        assert!(report.skipped.iter().any(|c| c.module == "run"), "{:?}", report.skipped);
-        assert_eq!(report.ignored_conf.as_deref(), Some(dir.join("htlx.conf").as_path()));
+        assert!(
+            report.skipped.iter().any(|c| c.module == "run"),
+            "{:?}",
+            report.skipped
+        );
+        assert_eq!(
+            report.ignored_conf.as_deref(),
+            Some(dir.join("htlx.conf").as_path())
+        );
         assert_eq!(report.duplicate_sources, vec![dir.join("bindings.lua")]);
         assert!(report.binds >= 5, "{}", report.binds);
         let backup = dir.join("hyprland.lua.htlx-backup");
@@ -1288,19 +1426,28 @@ mod tests {
         assert!(main.contains("require(\"hypr.htlx\")"), "{main}");
 
         // Forced: no live binds, so nothing is skipped. The hook stays single.
-        let forced = install_lua_in(&dir, &cfg, "/a/htlx-x86_64.AppImage", None, Some(&home)).unwrap();
+        let forced =
+            install_lua_in(&dir, &cfg, "/a/htlx-x86_64.AppImage", None, Some(&home)).unwrap();
         assert!(!forced.added_source);
         assert!(forced.skipped.is_empty());
         assert_eq!(forced.binds, report.binds + report.skipped.len());
         let main = std::fs::read_to_string(dir.join("hyprland.lua")).unwrap();
         assert_eq!(main.matches(LUA_BEGIN).count(), 1, "{main}");
-        assert!(std::fs::read_to_string(dir.join("htlx.lua")).unwrap().contains("hl.bind(\"SUPER + R\""));
+        assert!(std::fs::read_to_string(dir.join("htlx.lua"))
+            .unwrap()
+            .contains("hl.bind(\"SUPER + R\""));
 
         assert!(remove_in(&dir).unwrap());
-        assert_eq!(std::fs::read_to_string(dir.join("hyprland.lua")).unwrap(), OMARCHY_LUA);
+        assert_eq!(
+            std::fs::read_to_string(dir.join("hyprland.lua")).unwrap(),
+            OMARCHY_LUA
+        );
         assert!(!dir.join("htlx.lua").exists());
         assert!(!dir.join("htlx.conf").exists());
-        assert!(dir.join("bindings.lua").exists(), "the user's own file is left alone");
+        assert!(
+            dir.join("bindings.lua").exists(),
+            "the user's own file is left alone"
+        );
         assert!(!remove_in(&dir).unwrap());
 
         let _ = std::fs::remove_dir_all(&home);
@@ -1323,9 +1470,16 @@ mod tests {
         let example = include_str!("../../../data/hypr/htlx.lua.example");
         let generated = generate_lua(&Config::with_defaults(), "htlx", &[]);
         let binds = |text: &str| -> Vec<String> {
-            text.lines().filter(|l| l.starts_with("hl.bind(")).map(str::to_string).collect()
+            text.lines()
+                .filter(|l| l.starts_with("hl.bind("))
+                .map(str::to_string)
+                .collect()
         };
         assert!(example.starts_with(LUA_HEADER));
-        assert_eq!(binds(example), binds(&generated), "regenerate data/hypr/htlx.lua.example");
+        assert_eq!(
+            binds(example),
+            binds(&generated),
+            "regenerate data/hypr/htlx.lua.example"
+        );
     }
 }
